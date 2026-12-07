@@ -282,6 +282,7 @@ function getRewardsMetaForTokenRow(
     hasRewards: tokenConfig.hasRewards === true,
     networkId,
     poolId,
+    contractId,
     totalSupply: totals?.totalSupply,
     totalBorrow: totals?.totalBorrow,
   });
@@ -309,7 +310,7 @@ interface UseOnDemandMarketDataProps {
   marketFilter?: MarketFilter; // "all" | "A" | "B" | "D" (third lending pool when configured)
   /** When true, only markets flagged as new (recent `dataAddedAt` in config) are shown. */
   newMarketsOnly?: boolean;
-  /** When true, only markets with effective `hasRewards` (config + excess gate) are shown. */
+  /** When true, only markets with effective `hasRewards` (config, feature flag, and excess gate) are shown. */
   rewardMarketsOnly?: boolean;
   /** When true, only assets that have a market in more than one lending pool are shown. */
   multiPoolOnly?: boolean;
