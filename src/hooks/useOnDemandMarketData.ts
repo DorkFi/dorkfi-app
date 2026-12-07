@@ -282,6 +282,7 @@ function getRewardsMetaForTokenRow(
     hasRewards: tokenConfig.hasRewards === true,
     networkId,
     poolId,
+    contractId,
     totalSupply: totals?.totalSupply,
     totalBorrow: totals?.totalBorrow,
   });

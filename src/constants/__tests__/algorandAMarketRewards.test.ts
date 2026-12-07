@@ -7,6 +7,12 @@ import {
   isAlgorandAMarketRewardsSubject,
   marketExcess,
 } from "@/constants/algorandAMarketRewards";
+import {
+  isVoiWadRewardsEnabled,
+  isVoiWadRewardsSubject,
+  VOI_WAD_REWARDS_CONTRACT_ID,
+  VOI_WAD_REWARDS_POOL_ID,
+} from "@/constants/voiWadRewards";
 
 function enableAlgorandAMarketRewards() {
   vi.stubEnv("VITE_ENABLE_ALGORAND_A_MARKET_REWARDS", "true");
@@ -157,6 +163,40 @@ describe("effectiveHasRewards", () => {
         poolId: ALGORAND_A_MARKET_POOL_ID,
         totalSupply: 100_000,
         totalBorrow: 50_000,
+      })
+    ).toBe(true);
+  });
+
+  it("hides Voi WAD rewards unless the feature flag is on", () => {
+    const row = {
+      hasRewards: true as const,
+      networkId: "voi-mainnet",
+      poolId: VOI_WAD_REWARDS_POOL_ID,
+      contractId: VOI_WAD_REWARDS_CONTRACT_ID,
+      totalSupply: 100_000,
+      totalBorrow: 0,
+    };
+    vi.stubEnv("VITE_ENABLE_VOI_WAD_REWARDS", "false");
+    expect(isVoiWadRewardsSubject("voi-mainnet", VOI_WAD_REWARDS_POOL_ID, VOI_WAD_REWARDS_CONTRACT_ID)).toBe(true);
+    expect(isVoiWadRewardsEnabled()).toBe(false);
+    expect(effectiveHasRewards(row)).toBe(false);
+    vi.stubEnv("VITE_ENABLE_VOI_WAD_REWARDS", "true");
+    expect(isVoiWadRewardsEnabled()).toBe(true);
+    expect(effectiveHasRewards(row)).toBe(true);
+    vi.stubEnv("VITE_ENABLE_VOI_WAD_REWARDS", "1");
+    expect(effectiveHasRewards(row)).toBe(true);
+  });
+
+  it("does not treat the Voi A-market WAD mint as the rewards row", () => {
+    expect(
+      isVoiWadRewardsSubject("voi-mainnet", "47139778", VOI_WAD_REWARDS_CONTRACT_ID)
+    ).toBe(false);
+    expect(
+      effectiveHasRewards({
+        hasRewards: true,
+        networkId: "voi-mainnet",
+        poolId: "47139778",
+        contractId: VOI_WAD_REWARDS_CONTRACT_ID,
       })
     ).toBe(true);
   });

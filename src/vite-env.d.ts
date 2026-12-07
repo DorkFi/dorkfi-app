@@ -51,6 +51,10 @@ interface ImportMetaEnv {
    * Default off. Excess must still be at least 30,000 ALGO.
    */
   readonly VITE_ENABLE_ALGORAND_A_MARKET_REWARDS?: string;
+  /**
+   * When `true` or `1`, show Voi B-market WAD bonus rewards. Default off.
+   */
+  readonly VITE_ENABLE_VOI_WAD_REWARDS?: string;
   /** Extra Privy allowed origins (comma-separated). Also add them in the Privy dashboard. */
   readonly VITE_PRIVY_ALLOWED_ORIGINS?: string;
   /** MoonPay publishable key (`pk_test_…` / `pk_live_…`) for Easy Start sell widget. */

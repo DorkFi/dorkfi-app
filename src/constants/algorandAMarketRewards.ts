@@ -1,4 +1,8 @@
 import { isFeatureEnabled } from "@/config";
+import {
+  isVoiWadRewardsEnabled,
+  isVoiWadRewardsSubject,
+} from "@/constants/voiWadRewards";
 
 /**
  * Algorand A market (Prime) pool app id — rewards visibility is gated by a
@@ -44,18 +48,30 @@ export function isAlgorandAMarketRewardsSubject(
 }
 
 /**
- * Effective `hasRewards` for UI. Algorand A market rewards stay hidden unless
- * {@link isAlgorandAMarketRewardsEnabled} and excess reaches
- * {@link ALGORAND_A_REWARDS_MIN_EXCESS_ALGO}. Other markets are unchanged.
+ * Effective `hasRewards` for UI.
+ * Algorand A market rewards stay hidden unless {@link isAlgorandAMarketRewardsEnabled}
+ * and excess reaches {@link ALGORAND_A_REWARDS_MIN_EXCESS_ALGO}.
+ * Voi B-market WAD rewards stay hidden unless {@link isVoiWadRewardsEnabled}.
+ * Other markets are unchanged.
  */
 export function effectiveHasRewards(options: {
   hasRewards: boolean | undefined;
   networkId: string | null | undefined;
   poolId: string | number | null | undefined;
+  contractId?: string | number | null;
   totalSupply?: number;
   totalBorrow?: number;
 }): boolean {
   if (options.hasRewards !== true) return false;
+  if (
+    isVoiWadRewardsSubject(
+      options.networkId,
+      options.poolId,
+      options.contractId
+    )
+  ) {
+    return isVoiWadRewardsEnabled();
+  }
   if (!isAlgorandAMarketRewardsSubject(options.networkId, options.poolId)) {
     return true;
   }

@@ -12,6 +12,10 @@ import {
   isAlgorandAMarketRewardsEnabled,
   isAlgorandAMarketRewardsSubject,
 } from "@/constants/algorandAMarketRewards";
+import {
+  isVoiWadRewardsEnabled,
+  isVoiWadRewardsSubject,
+} from "@/constants/voiWadRewards";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,6 +38,12 @@ export function useRewardsAprBonusMap(networkIds: NetworkId[]) {
             if (
               isAlgorandAMarketRewardsSubject(nid, row.poolId) &&
               !isAlgorandAMarketRewardsEnabled()
+            ) {
+              continue;
+            }
+            if (
+              isVoiWadRewardsSubject(nid, row.poolId, row.contractId) &&
+              !isVoiWadRewardsEnabled()
             ) {
               continue;
             }
@@ -116,6 +126,7 @@ export function getRewardsBonusSupplyAprPercent(
       hasRewards: config?.hasRewards === true,
       networkId: nid,
       poolId,
+      contractId: config?.contractId,
       totalSupply: marketTotals?.totalSupply,
       totalBorrow: marketTotals?.totalBorrow,
     }) ||

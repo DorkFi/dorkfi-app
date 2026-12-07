@@ -132,7 +132,8 @@ export interface TokenConfig {
    * When true, this token row participates in a DorkFi bonus rewards program (CTAs, badges, links).
    * Algorand A market rows also require `enableAlgorandAMarketRewards` (default off;
    * `VITE_ENABLE_ALGORAND_A_MARKET_REWARDS=true`) and at least 30k ALGO excess
-   * (supply − borrow). See `effectiveHasRewards` in `src/constants/algorandAMarketRewards.ts`.
+   * (supply − borrow). Voi B-market WAD also requires `enableVoiWadRewards`
+   * (default off; `VITE_ENABLE_VOI_WAD_REWARDS=true`). See `effectiveHasRewards`.
    */
   hasRewards?: boolean;
   /**
@@ -1051,6 +1052,11 @@ export interface GlobalConfig {
      * still hides rewards until excess ALGO is at least 30,000.
      */
     enableAlgorandAMarketRewards: boolean;
+    /**
+     * Voi B-market WAD bonus rewards. Off unless `VITE_ENABLE_VOI_WAD_REWARDS`
+     * is `true` or `1`.
+     */
+    enableVoiWadRewards: boolean;
   };
 }
 
@@ -3590,6 +3596,7 @@ export const config: GlobalConfig = {
     enablePoolDepositWithdraw: false,
     enablePrivyOnboarding: false,
     enableAlgorandAMarketRewards: false,
+    enableVoiWadRewards: false,
   },
 };
 
@@ -3681,8 +3688,8 @@ export function resolveRewardsRegistryEntryToOrigin(
 export const REWARDS_PROGRAM_PUBLIC_BASE_URL_REGISTRY: Record<string, string> = {
   // ALGO @ A market — matches rewards API `dorkfi` cohort (algorand-mainnet / pool / contract)
   "algorand-mainnet:3333688282:3207744109": "fa00f0044fc97455",
-  // Algorand mainnet — B market WAD (`hasRewards` row for WAD @ pool 47139781)
-  "algorand-mainnet:47139781:47138068": "fa00f0044fc97455",
+  // Voi mainnet — B market WAD (`hasRewards` row for WAD @ pool 47139781)
+  "voi-mainnet:47139781:47138068": "fa00f0044fc97455",
 };
 
 /** Fields used when resolving rewards URLs from a token row (see {@link getRewardsProgramPublicBaseUrl}). */
@@ -5284,6 +5291,12 @@ export const getEnvironmentConfig = (): Partial<GlobalConfig> => {
     envFeatures.enableAlgorandAMarketRewards =
       import.meta.env.VITE_ENABLE_ALGORAND_A_MARKET_REWARDS === "true" ||
       import.meta.env.VITE_ENABLE_ALGORAND_A_MARKET_REWARDS === "1";
+  }
+
+  if (typeof import.meta.env.VITE_ENABLE_VOI_WAD_REWARDS !== "undefined") {
+    envFeatures.enableVoiWadRewards =
+      import.meta.env.VITE_ENABLE_VOI_WAD_REWARDS === "true" ||
+      import.meta.env.VITE_ENABLE_VOI_WAD_REWARDS === "1";
   }
 
   if (env === "development") {

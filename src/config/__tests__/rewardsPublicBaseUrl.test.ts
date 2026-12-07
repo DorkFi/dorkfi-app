@@ -59,20 +59,30 @@ describe("getRewardsProgramPublicBaseUrl", () => {
     vi.unstubAllEnvs();
   });
 
-  it("returns the registered origin for a known network/pool/contract triple", () => {
+  it("returns the registered origin for Voi B-market WAD", () => {
     expect(
       getRewardsProgramPublicBaseUrl(
-        "algorand-mainnet",
+        "voi-mainnet",
         "47139781",
         "47138068"
       )
     ).toBe("https://fa00f0044fc97455.rewards.nautilus.sh");
   });
 
+  it("does not resolve the Voi WAD triple on Algorand", () => {
+    expect(
+      getRewardsProgramPublicBaseUrl(
+        "algorand-mainnet",
+        "47139781",
+        "47138068"
+      )
+    ).toBe(null);
+  });
+
   it("normalizes network id case for registry lookup", () => {
     expect(
       getRewardsProgramPublicBaseUrl(
-        "ALGORAND-MAINNET",
+        "VOI-MAINNET",
         "47139781",
         "47138068"
       )
@@ -83,7 +93,7 @@ describe("getRewardsProgramPublicBaseUrl", () => {
     vi.stubEnv("VITE_REWARDS_PROVIDER_HOST", "rewards.example.com");
     expect(
       getRewardsProgramPublicBaseUrl(
-        "algorand-mainnet",
+        "voi-mainnet",
         "47139781",
         "47138068"
       )
@@ -118,7 +128,7 @@ describe("getRewardsProgramPublicBaseUrl", () => {
       )
     ).toBe("https://override.example.com/path");
     expect(
-      REWARDS_PROGRAM_PUBLIC_BASE_URL_REGISTRY["algorand-mainnet:47139781:47138068"]
+      REWARDS_PROGRAM_PUBLIC_BASE_URL_REGISTRY["voi-mainnet:47139781:47138068"]
     ).toBe("fa00f0044fc97455");
   });
 
