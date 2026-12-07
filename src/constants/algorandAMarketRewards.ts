@@ -1,8 +1,18 @@
+import { isFeatureEnabled } from "@/config";
+
 /**
- * Algorand A market (Prime) pool app id — rewards visibility is gated by validator excess.
+ * Algorand A market (Prime) pool app id — rewards visibility is gated by a
+ * feature flag (default off) and validator excess.
  * @see https://github.com/DorkFi/dorkfi-app/issues/667
  */
 export const ALGORAND_A_MARKET_POOL_ID = "3333688282";
+
+/**
+ * `VITE_ENABLE_ALGORAND_A_MARKET_REWARDS=true|1`. Unset, `false`, and `0` stay off.
+ */
+export function isAlgorandAMarketRewardsEnabled(): boolean {
+  return isFeatureEnabled("enableAlgorandAMarketRewards");
+}
 
 /**
  * Minimum available ALGO (supply − borrow) required to show Algorand A market rewards.
@@ -34,8 +44,9 @@ export function isAlgorandAMarketRewardsSubject(
 }
 
 /**
- * Effective `hasRewards` for UI: Algorand A market rewards stay hidden until excess
- * reaches {@link ALGORAND_A_REWARDS_MIN_EXCESS_ALGO}. Other markets are unchanged.
+ * Effective `hasRewards` for UI. Algorand A market rewards stay hidden unless
+ * {@link isAlgorandAMarketRewardsEnabled} and excess reaches
+ * {@link ALGORAND_A_REWARDS_MIN_EXCESS_ALGO}. Other markets are unchanged.
  */
 export function effectiveHasRewards(options: {
   hasRewards: boolean | undefined;
@@ -48,6 +59,7 @@ export function effectiveHasRewards(options: {
   if (!isAlgorandAMarketRewardsSubject(options.networkId, options.poolId)) {
     return true;
   }
+  if (!isAlgorandAMarketRewardsEnabled()) return false;
   const excess = marketExcess(
     options.totalSupply ?? 0,
     options.totalBorrow ?? 0

@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALGORAND_A_MARKET_POOL_ID,
   ALGORAND_A_REWARDS_MIN_EXCESS_ALGO,
   effectiveHasRewards,
+  isAlgorandAMarketRewardsEnabled,
   isAlgorandAMarketRewardsSubject,
   marketExcess,
 } from "@/constants/algorandAMarketRewards";
+
+function enableAlgorandAMarketRewards() {
+  vi.stubEnv("VITE_ENABLE_ALGORAND_A_MARKET_REWARDS", "true");
+}
 
 describe("marketExcess", () => {
   it("returns supply minus borrow when positive", () => {
@@ -36,7 +41,36 @@ describe("isAlgorandAMarketRewardsSubject", () => {
   });
 });
 
+describe("isAlgorandAMarketRewardsEnabled", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("defaults off when unset", () => {
+    vi.stubEnv("VITE_ENABLE_ALGORAND_A_MARKET_REWARDS", "");
+    expect(isAlgorandAMarketRewardsEnabled()).toBe(false);
+  });
+
+  it("is off for false and 0", () => {
+    vi.stubEnv("VITE_ENABLE_ALGORAND_A_MARKET_REWARDS", "false");
+    expect(isAlgorandAMarketRewardsEnabled()).toBe(false);
+    vi.stubEnv("VITE_ENABLE_ALGORAND_A_MARKET_REWARDS", "0");
+    expect(isAlgorandAMarketRewardsEnabled()).toBe(false);
+  });
+
+  it("is on for true and 1", () => {
+    vi.stubEnv("VITE_ENABLE_ALGORAND_A_MARKET_REWARDS", "true");
+    expect(isAlgorandAMarketRewardsEnabled()).toBe(true);
+    vi.stubEnv("VITE_ENABLE_ALGORAND_A_MARKET_REWARDS", "1");
+    expect(isAlgorandAMarketRewardsEnabled()).toBe(true);
+  });
+});
+
 describe("effectiveHasRewards", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("returns false when config hasRewards is not true", () => {
     expect(
       effectiveHasRewards({
@@ -70,7 +104,21 @@ describe("effectiveHasRewards", () => {
     ).toBe(true);
   });
 
+  it("hides Algorand A rewards when the feature flag is off", () => {
+    vi.stubEnv("VITE_ENABLE_ALGORAND_A_MARKET_REWARDS", "false");
+    expect(
+      effectiveHasRewards({
+        hasRewards: true,
+        networkId: "algorand-mainnet",
+        poolId: ALGORAND_A_MARKET_POOL_ID,
+        totalSupply: 100_000,
+        totalBorrow: 0,
+      })
+    ).toBe(false);
+  });
+
   it("hides Algorand A rewards when excess is below 30k", () => {
+    enableAlgorandAMarketRewards();
     expect(
       effectiveHasRewards({
         hasRewards: true,
@@ -92,6 +140,7 @@ describe("effectiveHasRewards", () => {
   });
 
   it("shows Algorand A rewards at or above 30k excess", () => {
+    enableAlgorandAMarketRewards();
     expect(
       effectiveHasRewards({
         hasRewards: true,
@@ -113,6 +162,7 @@ describe("effectiveHasRewards", () => {
   });
 
   it("treats missing totals as zero excess (hide until loaded)", () => {
+    enableAlgorandAMarketRewards();
     expect(
       effectiveHasRewards({
         hasRewards: true,

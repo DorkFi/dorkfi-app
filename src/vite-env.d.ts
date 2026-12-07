@@ -46,6 +46,11 @@ interface ImportMetaEnv {
   readonly VITE_PRIVY_APP_ID?: string;
   /** When `true` or `1`, show Get Started (Privy) alongside Connect Wallet. */
   readonly VITE_ENABLE_PRIVY_ONBOARDING?: string;
+  /**
+   * When `true` or `1`, show Algorand A market (Prime) ALGO bonus rewards.
+   * Default off. Excess must still be at least 30,000 ALGO.
+   */
+  readonly VITE_ENABLE_ALGORAND_A_MARKET_REWARDS?: string;
   /** Extra Privy allowed origins (comma-separated). Also add them in the Privy dashboard. */
   readonly VITE_PRIVY_ALLOWED_ORIGINS?: string;
   /** MoonPay publishable key (`pk_test_…` / `pk_live_…`) for Easy Start sell widget. */

@@ -7,7 +7,11 @@ import {
   type NetworkId,
 } from "@/config";
 import { fetchRewardAprStats } from "@/services/rewardAprStatsService";
-import { effectiveHasRewards } from "@/constants/algorandAMarketRewards";
+import {
+  effectiveHasRewards,
+  isAlgorandAMarketRewardsEnabled,
+  isAlgorandAMarketRewardsSubject,
+} from "@/constants/algorandAMarketRewards";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -25,6 +29,12 @@ export function useRewardsAprBonusMap(networkIds: NetworkId[]) {
           const rows = Array.isArray(tc) ? tc : [tc];
           for (const row of rows) {
             if (!row.hasRewards || row.poolId == null || row.contractId == null) {
+              continue;
+            }
+            if (
+              isAlgorandAMarketRewardsSubject(nid, row.poolId) &&
+              !isAlgorandAMarketRewardsEnabled()
+            ) {
               continue;
             }
             const u = getRewardsProgramPublicBaseUrl(

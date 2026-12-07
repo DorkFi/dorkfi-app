@@ -130,9 +130,9 @@ export interface TokenConfig {
   };
   /**
    * When true, this token row participates in a DorkFi bonus rewards program (CTAs, badges, links).
-   * Algorand A market rows are still gated in the UI until market excess (supply − borrow) is
-   * at least 30k ALGO (validator requirement); see `effectiveHasRewards` in
-   * `src/constants/algorandAMarketRewards.ts`.
+   * Algorand A market rows also require `enableAlgorandAMarketRewards` (default off;
+   * `VITE_ENABLE_ALGORAND_A_MARKET_REWARDS=true`) and at least 30k ALGO excess
+   * (supply − borrow). See `effectiveHasRewards` in `src/constants/algorandAMarketRewards.ts`.
    */
   hasRewards?: boolean;
   /**
@@ -1045,6 +1045,12 @@ export interface GlobalConfig {
     enablePoolDepositWithdraw: boolean;
     /** Email / social Easy Start onboarding via Privy (Algorand Mainnet xChain path). */
     enablePrivyOnboarding: boolean;
+    /**
+     * Algorand A market (Prime) ALGO bonus rewards. Off unless
+     * `VITE_ENABLE_ALGORAND_A_MARKET_REWARDS` is `true` or `1`. When on, the UI
+     * still hides rewards until excess ALGO is at least 30,000.
+     */
+    enableAlgorandAMarketRewards: boolean;
   };
 }
 
@@ -3583,6 +3589,7 @@ export const config: GlobalConfig = {
     enablePools: true,
     enablePoolDepositWithdraw: false,
     enablePrivyOnboarding: false,
+    enableAlgorandAMarketRewards: false,
   },
 };
 
@@ -5271,6 +5278,12 @@ export const getEnvironmentConfig = (): Partial<GlobalConfig> => {
     envFeatures.enablePrivyOnboarding =
       import.meta.env.VITE_ENABLE_PRIVY_ONBOARDING === "true" ||
       import.meta.env.VITE_ENABLE_PRIVY_ONBOARDING === "1";
+  }
+
+  if (typeof import.meta.env.VITE_ENABLE_ALGORAND_A_MARKET_REWARDS !== "undefined") {
+    envFeatures.enableAlgorandAMarketRewards =
+      import.meta.env.VITE_ENABLE_ALGORAND_A_MARKET_REWARDS === "true" ||
+      import.meta.env.VITE_ENABLE_ALGORAND_A_MARKET_REWARDS === "1";
   }
 
   if (env === "development") {
