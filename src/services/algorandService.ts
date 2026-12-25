@@ -62,7 +62,7 @@ const NETWORK_CONFIGS: Record<
   },
   voimain: {
     algodToken: "",
-    algodServer: "https://mainnet-api.voi.dork.fi",
+    algodServer: "https://mainnet-api.voi.nodely.dev",
     algodPort: 443,
     indexerToken: "",
     indexerServer: "https://mainnet-idx.voi.nodely.dev",

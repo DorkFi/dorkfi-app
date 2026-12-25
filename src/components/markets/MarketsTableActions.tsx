@@ -3,7 +3,7 @@ import DorkFiButton from "@/components/ui/DorkFiButton";
 import {
   MINT_BORROW_CAP_TOOLTIP,
 } from "@/constants/lendingCaps";
-import { ArrowRightLeft, ArrowUpCircle } from "lucide-react";
+import { ArrowRightLeft, ArrowUpCircle, Pause } from "lucide-react";
 
 interface MarketsTableActionsProps {
   asset: string;
@@ -23,6 +23,8 @@ interface MarketsTableActionsProps {
   depositDisabled?: boolean;
   /** When true, borrow is disabled (e.g. market at or over borrow cap). */
   borrowDisabled?: boolean;
+  /** When true, supply, borrow, and mint stay disabled because the market is paused. */
+  paused?: boolean;
   onDepositMouseEnter?: (e: React.MouseEvent) => void;
   onBorrowMouseEnter?: (e: React.MouseEvent) => void;
   onMintMouseEnter?: (e: React.MouseEvent) => void;
@@ -46,52 +48,15 @@ const MarketsTableActions = ({
   isSToken = false,
   depositDisabled = false,
   borrowDisabled = false,
+  paused = false,
   onDepositMouseEnter,
   onBorrowMouseEnter,
   onMintMouseEnter,
 }: MarketsTableActionsProps) => {
-  return (
-    <div className="flex flex-col space-y-2">
-      <div className="flex flex-row space-x-2">
-        {!isSToken && (
-          <DorkFiButton
-            variant="secondary"
-            onMouseEnter={onDepositMouseEnter}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDepositClick(asset, poolId, marketRowKey);
-            }}
-            disabled={isLoadingBalance || depositDisabled}
-            title={depositDisabled ? "Market at supply cap" : undefined}
-          >
-            {isLoadingBalance ? "Loading..." : "Supply"}
-          </DorkFiButton>
-        )}
-        <DorkFiButton
-          variant={isSToken ? "mint" : "borrow-outline"}
-          onMouseEnter={isSToken ? onMintMouseEnter : onBorrowMouseEnter}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (borrowDisabled) return;
-            if (isSToken && onMintClick) {
-              onMintClick(asset, poolId, marketRowKey);
-            } else {
-              onBorrowClick(asset, poolId, marketRowKey);
-            }
-          }}
-          disabled={borrowDisabled}
-          title={
-            borrowDisabled
-              ? isSToken
-                ? MINT_BORROW_CAP_TOOLTIP
-                : "Market at borrow cap"
-              : undefined
-          }
-          className={isSToken ? "min-w-[140px] flex-1" : ""}
-        >
-          {isSToken ? "Mint" : "Borrow"}
-        </DorkFiButton>
-      </div>
+  const supplyDisabled = depositDisabled;
+  const actionDisabled = borrowDisabled;
+  const migrationActions = (
+    <>
       {onMigrationWithdrawClick && !isSToken && (
         <DorkFiButton
           variant="withdraw"
@@ -119,6 +84,69 @@ const MarketsTableActions = ({
           {migrationBalance ? `Migrate ${migrationBalance} ${asset}` : "Migrate"}
         </DorkFiButton>
       )}
+    </>
+  );
+
+  if (paused) {
+    return (
+      <div className="flex flex-col space-y-2">
+        <span
+          className="inline-flex items-center justify-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-200"
+          title="Market is paused"
+          aria-label="Market is paused"
+        >
+          <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          Paused
+        </span>
+        {migrationActions}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col space-y-2">
+      <div className="flex flex-row space-x-2">
+        {!isSToken && (
+          <DorkFiButton
+            variant="secondary"
+            onMouseEnter={onDepositMouseEnter}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (supplyDisabled) return;
+              onDepositClick(asset, poolId, marketRowKey);
+            }}
+            disabled={isLoadingBalance || supplyDisabled}
+            title={depositDisabled ? "Market at supply cap" : undefined}
+          >
+            {isLoadingBalance ? "Loading..." : "Supply"}
+          </DorkFiButton>
+        )}
+        <DorkFiButton
+          variant={isSToken ? "mint" : "borrow-outline"}
+          onMouseEnter={isSToken ? onMintMouseEnter : onBorrowMouseEnter}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (actionDisabled) return;
+            if (isSToken && onMintClick) {
+              onMintClick(asset, poolId, marketRowKey);
+            } else {
+              onBorrowClick(asset, poolId, marketRowKey);
+            }
+          }}
+          disabled={actionDisabled}
+          title={
+            actionDisabled
+              ? isSToken
+                ? MINT_BORROW_CAP_TOOLTIP
+                : "Market at borrow cap"
+              : undefined
+          }
+          className={isSToken ? "min-w-[140px] flex-1" : ""}
+        >
+          {isSToken ? "Mint" : "Borrow"}
+        </DorkFiButton>
+      </div>
+      {migrationActions}
     </div>
   );
 };

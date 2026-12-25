@@ -18,7 +18,12 @@ import {
   BORROW_APY_BADGE_STOKEN,
 } from "@/constants/marketUi";
 import { isAtBorrowCap } from "@/constants/lendingCaps";
+import {
+  isMarketRowPaused,
+  PAUSED_MARKET_METRICS_CLASS,
+} from "@/utils/marketsPausedDisplay";
 import { MarketRowTokenIcon } from "./MarketRowTokenIcon";
+import { MarketRowStatusBadges } from "./MarketRowStatusBadges";
 
 interface STokenRowProps {
   market: OnDemandMarketData;
@@ -78,7 +83,9 @@ const STokenRow = ({
   return (
     <TableRow
       key={market.asset}
-      className="hover:bg-gradient-to-r hover:from-purple-50 hover:to-pink-50 dark:hover:from-purple-900/20 dark:hover:to-pink-900/20 cursor-pointer transition-all duration-300 border-l-4 border-l-purple-500 bg-gradient-to-r from-purple-50/30 to-pink-50/30 dark:from-purple-900/10 dark:to-pink-900/10"
+      className={`hover:bg-gradient-to-r hover:from-purple-50 hover:to-pink-50 dark:hover:from-purple-900/20 dark:hover:to-pink-900/20 cursor-pointer transition-all duration-300 border-l-4 border-l-purple-500 bg-gradient-to-r from-purple-50/30 to-pink-50/30 dark:from-purple-900/10 dark:to-pink-900/10 ${
+        isMarketRowPaused(market) ? PAUSED_MARKET_METRICS_CLASS : ""
+      }`}
       onClick={() => onRowClick(market)}
       onMouseEnter={() => onRowMouseEnter?.(market)}
     >
@@ -94,6 +101,7 @@ const STokenRow = ({
           <div className="flex flex-col items-center justify-center gap-1 text-center whitespace-nowrap">
             <div className="font-extrabold text-lg leading-tight">{market.asset}</div>
             <Badge variant="outline" className="text-xs px-2.5 py-0.5 h-5 mt-1 text-muted-foreground flex items-center justify-center whitespace-nowrap min-w-fit">CF {Math.round(market.collateralFactor)}%</Badge>
+            <MarketRowStatusBadges market={market} className="justify-center" />
           </div>
         </div>
       </TableCell>
@@ -178,6 +186,7 @@ const STokenRow = ({
           isLoadingBalance={isLoadingBalance}
           isSToken={true}
           borrowDisabled={borrowCapReached}
+          paused={Boolean(market.marketInfo?.isPaused)}
           onDepositMouseEnter={
             getMarketActionHoverHandlers?.(
               market.asset,

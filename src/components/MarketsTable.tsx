@@ -45,6 +45,10 @@ import MarketSearchFilters from "@/components/markets/MarketSearchFilters";
 import MarketsPageGuidance from "@/components/markets/MarketsPageGuidance";
 import MarketPagination from "@/components/markets/MarketPagination";
 import MarketsTableContent from "@/components/markets/MarketsTableContent";
+import {
+  isMarketRowPaused,
+  marketsPausedNotice,
+} from "@/utils/marketsPausedDisplay";
 
 const SupplyBorrowModal = lazy(() => import("@/components/SupplyBorrowModal"));
 const WithdrawModal = lazy(() => import("@/components/WithdrawModal"));
@@ -941,6 +945,7 @@ const MarketsTable = () => {
 
   const {
     data: marketsPage,
+    filteredMarkets,
     totalItems,
     totalPages,
     currentPage,
@@ -1007,6 +1012,18 @@ const MarketsTable = () => {
     if (!wadMintMarket) return null;
     return applyRewardsBonus(wadMintMarket);
   }, [wadMintMarket, applyRewardsBonus]);
+
+  const pausedFilteredCount = useMemo(() => {
+    const rows = wadMintMarketDisplay
+      ? [wadMintMarketDisplay, ...filteredMarkets]
+      : filteredMarkets;
+    return rows.filter((market) => isMarketRowPaused(market)).length;
+  }, [filteredMarkets, wadMintMarketDisplay]);
+
+  const allFilteredMarketsPaused =
+    pausedFilteredCount > 0 &&
+    pausedFilteredCount ===
+      filteredMarkets.length + (wadMintMarketDisplay ? 1 : 0);
 
   const marketsForLookup = useMemo(() => {
     if (!wadMintMarketDisplay) return markets;
@@ -4156,6 +4173,11 @@ const MarketsTable = () => {
               }}
               hasActiveFilters={hasActiveFilters}
               onClearAll={clearAllMarketFilters}
+              pausedNotice={
+                allFilteredMarketsPaused && !isLoading
+                  ? marketsPausedNotice(pausedFilteredCount)
+                  : null
+              }
             />
           </div>
 

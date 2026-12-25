@@ -39,6 +39,11 @@ import algorandService from "@/services/algorandService";
 import { useNumberI18n } from "@/contexts/LocaleSettingsContext";
 import { migrationBalanceEffectKey } from "./migrationBalanceEffectKey";
 import { MarketRowStatusBadges } from "./MarketRowStatusBadges";
+import {
+  compareOpenMarketsFirst,
+  isMarketRowPaused,
+  PAUSED_MARKET_METRICS_CLASS,
+} from "@/utils/marketsPausedDisplay";
 
 interface MarketsDesktopTableProps {
   markets: OnDemandMarketData[];
@@ -304,9 +309,13 @@ const MarketsDesktopTable = ({
       }
     });
     
-    // Sort markets within each group: A markets first, then B markets
+    // Sort markets within each group: open markets first on the default sort, then A before B
     Object.keys(groups).forEach((symbol) => {
       groups[symbol].sort((a, b) => {
+        if (sortField === "default") {
+          const pauseCmp = compareOpenMarketsFirst(a, b);
+          if (pauseCmp !== 0) return pauseCmp;
+        }
         const poolIdA = getPoolIdForSorting(a);
         const poolIdB = getPoolIdForSorting(b);
         
@@ -338,6 +347,9 @@ const MarketsDesktopTable = ({
       if (sortField === "default") {
         const groupA = groups[keyA];
         const groupB = groups[keyB];
+        const aOpen = groupA.some((m) => !isMarketRowPaused(m));
+        const bOpen = groupB.some((m) => !isMarketRowPaused(m));
+        if (aOpen !== bOpen) return aOpen ? -1 : 1;
         const defaultVal = (m: OnDemandMarketData) =>
           Math.max(Number(m.totalSupplyUSD) || 0, Number(m.totalBorrowUSD) || 0);
         const maxA = Math.max(...groupA.map(defaultVal));
@@ -549,7 +561,7 @@ const MarketsDesktopTable = ({
         key={key || `${market.asset}-${market.marketInfo?.poolId || 'default'}`}
         className={`transition-all relative card-hover rounded-lg border border-gray-200/30 dark:border-ocean-teal/10 bg-white/50 dark:bg-slate-800/50 hover:border-teal-400 hover:shadow-[0_0_16px_4px_rgba(13,255,190,0.15)] hover:z-20 cursor-pointer ${
           isNested ? "bg-gray-50/50 dark:bg-slate-700/50" : ""
-        }`}
+        } ${isMarketRowPaused(market) ? PAUSED_MARKET_METRICS_CLASS : ""}`}
         onClick={() => onRowClick(market)}
         onMouseEnter={() => onRowMouseEnter?.(market)}
       >
@@ -719,6 +731,7 @@ const MarketsDesktopTable = ({
                 isSToken={market.isSToken}
                 depositDisabled={depositCapReached}
                 borrowDisabled={borrowCapReached}
+                paused={Boolean(market.marketInfo?.isPaused)}
                 onDepositMouseEnter={hoverHandlers?.onDepositMouseEnter}
                 onBorrowMouseEnter={hoverHandlers?.onBorrowMouseEnter}
                 onMintMouseEnter={hoverHandlers?.onMintMouseEnter}
@@ -907,7 +920,9 @@ const MarketsDesktopTable = ({
                 <React.Fragment key={symbol}>
                   {/* Main collapsible row */}
                 <TableRow
-                    className="transition-all relative card-hover rounded-lg border border-gray-200/30 dark:border-ocean-teal/10 bg-white/50 dark:bg-slate-800/50 hover:border-teal-400 hover:shadow-[0_0_16px_4px_rgba(13,255,190,0.15)] hover:z-20"
+                    className={`transition-all relative card-hover rounded-lg border border-gray-200/30 dark:border-ocean-teal/10 bg-white/50 dark:bg-slate-800/50 hover:border-teal-400 hover:shadow-[0_0_16px_4px_rgba(13,255,190,0.15)] hover:z-20 ${
+                      isMarketRowPaused(mainMarket) ? PAUSED_MARKET_METRICS_CLASS : ""
+                    }`}
                     onMouseEnter={() => onRowMouseEnter?.(mainMarket)}
                 >
                   <TableCell className="text-left align-top">
@@ -984,6 +999,7 @@ const MarketsDesktopTable = ({
                             <Badge variant="outline" className="text-xs px-2.5 py-0.5 h-5 mt-1 text-muted-foreground flex items-center justify-center whitespace-nowrap min-w-fit">
                               CF {Math.round(mainMarket.collateralFactor)}%
                             </Badge>
+                            <MarketRowStatusBadges market={mainMarket} className="justify-center" />
                     </div>
                         </div>
                         <button
@@ -1101,6 +1117,7 @@ const MarketsDesktopTable = ({
                           isSToken={mainMarket.isSToken}
                           depositDisabled={depositCapReached}
                           borrowDisabled={borrowCapReached}
+                          paused={Boolean(mainMarket.marketInfo?.isPaused)}
                           onDepositMouseEnter={
                             groupedHoverHandlers?.onDepositMouseEnter
                           }

@@ -16,6 +16,11 @@ import {
   MINT_BORROW_CAP_TOOLTIP,
 } from "@/constants/lendingCaps";
 import { MarketRowTokenIcon } from "./MarketRowTokenIcon";
+import { MarketRowStatusBadges } from "./MarketRowStatusBadges";
+import {
+  isMarketRowPaused,
+  PAUSED_MARKET_FIGURES_CLASS,
+} from "@/utils/marketsPausedDisplay";
 
 interface STokenCardProps {
   market: OnDemandMarketData;
@@ -49,6 +54,8 @@ const STokenCard = ({
     Number(market.totalBorrow ?? 0),
     Number(market.borrowCap ?? 0)
   );
+  const paused = isMarketRowPaused(market);
+  const mintDisabled = paused || borrowCapReached;
   const poolId = market.marketInfo?.poolId ?? market.poolId;
   const marketRowKey =
     marketRowKeyProp ?? (market as { _sortKey?: string })._sortKey;
@@ -75,13 +82,16 @@ const STokenCard = ({
             <Badge variant="outline" className="text-xs px-2 py-0.5 h-4 flex items-center justify-center whitespace-nowrap">
               CF {market.collateralFactor}%
             </Badge>
+            <MarketRowStatusBadges market={market} className="justify-center" />
           </div>
         </div>
         {/* Removed info icon */}
       </div>
 
       {/* APY and Supply/Borrow Info */}
-      <div className="grid grid-cols-1 gap-4 sm:gap-2 md:grid-cols-1 text-center">
+      <div className={`grid grid-cols-1 gap-4 sm:gap-2 md:grid-cols-1 text-center ${
+        paused ? PAUSED_MARKET_FIGURES_CLASS : ""
+      }`}>
         <div className="flex flex-col items-center md:items-start">
           <div className="text-sm text-muted-foreground mb-1">Borrow APY</div>
           <Badge
@@ -112,7 +122,7 @@ const STokenCard = ({
       </div>
 
       {market.asset !== "WAD" && (
-        <div className="text-center">
+        <div className={`text-center ${paused ? PAUSED_MARKET_FIGURES_CLASS : ""}`}>
           <div className="flex items-center justify-center md:justify-between mb-2">
             <span className="text-sm text-muted-foreground">Utilization</span>
             <span className="text-sm font-medium ml-2 md:ml-0 text-purple-700 dark:text-purple-300">{formatPercent(market.utilization / 100, { maximumFractionDigits: 2 })}</span>
@@ -126,22 +136,28 @@ const STokenCard = ({
         </div>
       )}
 
+      {paused ? null : (
       <div className="flex gap-2 pt-1 justify-center md:justify-start">
         <DorkFiButton
           variant="secondary"
           onClick={e => {
             e.stopPropagation();
-            if (borrowCapReached) return;
+            if (mintDisabled) return;
             onMintClick?.(market.asset, poolId, marketRowKey);
           }}
           onMouseEnter={onMintMouseEnter}
-          disabled={borrowCapReached}
-          title={borrowCapReached ? MINT_BORROW_CAP_TOOLTIP : undefined}
+          disabled={mintDisabled}
+          title={
+            borrowCapReached
+              ? MINT_BORROW_CAP_TOOLTIP
+              : undefined
+          }
           className="w-full bg-purple-100 hover:bg-purple-200 text-purple-800 dark:bg-purple-900 dark:hover:bg-purple-800 dark:text-purple-200"
         >
           Mint
         </DorkFiButton>
       </div>
+      )}
     </DorkFiCard>
   );
 };

@@ -142,7 +142,7 @@ export const NetworkProvider: React.FC<NetworkProviderProps> = ({
     const voiMainnetWalletConfig = {
       algod: {
         token: "",
-        baseServer: "https://mainnet-api.voi.dork.fi",
+        baseServer: "https://mainnet-api.voi.nodely.dev",
         port: "443",
       },
       isTestnet: false,
