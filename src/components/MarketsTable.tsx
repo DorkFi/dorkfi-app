@@ -964,6 +964,7 @@ const MarketsTable = () => {
     rewardMarketsCount,
     multiPoolMarketsCount,
     hasDMarketTab,
+    hasGMarketTab,
   } = useOnDemandMarketData({
     searchTerm,
     sortField,
@@ -1180,6 +1181,13 @@ const MarketsTable = () => {
       setCurrentPage(1);
     }
   }, [hasDMarketTab, marketFilter]);
+
+  useEffect(() => {
+    if (!hasGMarketTab && marketFilter === "G") {
+      setMarketFilter("all");
+      setCurrentPage(1);
+    }
+  }, [hasGMarketTab, marketFilter]);
 
   const handleSearchTermChange = (value: string) => {
     setSearchTerm(value);
@@ -4152,6 +4160,7 @@ const MarketsTable = () => {
               marketFilter={marketFilter}
               onMarketFilterChange={handleMarketFilterChange}
               hasDMarketTab={hasDMarketTab}
+              hasGMarketTab={hasGMarketTab}
               isMobile={isMobile}
               newMarketsCount={newMarketsCount}
               newMarketsOnly={newMarketsOnly}

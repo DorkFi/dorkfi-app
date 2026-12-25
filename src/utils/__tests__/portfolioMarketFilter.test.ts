@@ -15,7 +15,7 @@ describe("positionMatchesMarketFilter", () => {
     );
   });
 
-  it("matches A/B/D by network pool label", () => {
+  it("matches A/B/D/G by network pool label", () => {
     expect(
       positionMatchesMarketFilter(
         "algorand-mainnet",
@@ -37,6 +37,20 @@ describe("positionMatchesMarketFilter", () => {
         "D"
       )
     ).toBe(true);
+    expect(
+      positionMatchesMarketFilter(
+        "algorand-mainnet",
+        "3697602173",
+        "G"
+      )
+    ).toBe(true);
+    expect(
+      positionMatchesMarketFilter(
+        "algorand-mainnet",
+        "3697602173",
+        "A"
+      )
+    ).toBe(false);
   });
 
   it("returns false when network or pool is missing for tier filter", () => {

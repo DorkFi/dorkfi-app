@@ -40,12 +40,20 @@ export const MARKET_TIER_OPTIONS: {
     description:
       "Dynamic routing markets that optimize liquidity and yield across multiple pools.",
   },
+  {
+    value: "G",
+    label: "G Markets",
+    poolLetter: "G",
+    description:
+      "USDC-only market with dedicated liquidity for USD Coin deposits and borrows.",
+  },
 ];
 
 interface MarketsTierFilterProps {
   value: MarketFilter;
   onChange: (value: MarketFilter) => void;
   hasDMarketTab: boolean;
+  hasGMarketTab?: boolean;
   isMobile?: boolean;
   totalItems?: number;
   className?: string;
@@ -87,14 +95,17 @@ const MarketsTierFilter = ({
   value,
   onChange,
   hasDMarketTab,
+  hasGMarketTab = false,
   isMobile = false,
   totalItems,
   className,
   hideLabel = false,
 }: MarketsTierFilterProps) => {
-  const options = MARKET_TIER_OPTIONS.filter(
-    (o) => o.value !== "D" || hasDMarketTab
-  );
+  const options = MARKET_TIER_OPTIONS.filter((o) => {
+    if (o.value === "D") return hasDMarketTab;
+    if (o.value === "G") return hasGMarketTab;
+    return true;
+  });
 
   const activeOption = options.find((o) => o.value === value);
 
@@ -112,7 +123,7 @@ const MarketsTierFilter = ({
       <div
         className={cn(
           "flex items-center gap-2",
-          isMobile && "overflow-x-auto pb-0.5"
+          isMobile && "flex-wrap"
         )}
         role="radiogroup"
         aria-label="Filter by pool tier"

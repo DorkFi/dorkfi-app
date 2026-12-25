@@ -10,6 +10,8 @@ import {
   type NetworkId,
 } from "@/config";
 import {
+  applyOnchainPauseToMarketInfo,
+  applyOnchainPauseToMarketInfos,
   buildMarketInfoFromRawMarketData,
   fetchBulkApiMarketDataMap,
   fetchMarketsByKeys,
@@ -248,8 +250,9 @@ export async function hydratePortfolioNetworkMarketsPhaseA(
     }
   }
 
+  const pausedMarkets = await applyOnchainPauseToMarketInfos(markets);
   return {
-    markets: filterPortfolioVisibleMarketRows(networkId, markets),
+    markets: filterPortfolioVisibleMarketRows(networkId, pausedMarkets),
     refineJobs,
     missingKeys,
   };
@@ -268,14 +271,16 @@ export async function refinePortfolioMarketsPhaseB(
   await runWithConcurrency(jobs, REFINE_CONCURRENCY, async (job) => {
     if (isCancelled?.()) return;
     try {
-      const marketInfo = await buildMarketInfoFromRawMarketData(
+      const builtInfo = await buildMarketInfoFromRawMarketData(
         job.raw,
         job.poolId,
         job.marketId,
         job.networkId,
         { applyOracle: true }
       );
-      if (isCancelled?.() || !marketInfo) return;
+      if (isCancelled?.() || !builtInfo) return;
+      const marketInfo = await applyOnchainPauseToMarketInfo(builtInfo);
+      if (isCancelled?.()) return;
       onMarket(marketInfo);
     } catch (error) {
       console.warn(
