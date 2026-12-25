@@ -1068,7 +1068,7 @@ const baseVoiMainnetConfig: BaseNetworkConfig = {
   walletNetworkId: "voimain",
   name: "VOI Network",
   networkType: "avm",
-  rpcUrl: "https://mainnet-api.voi.dork.fi",
+  rpcUrl: "https://mainnet-api.voi.nodely.dev",
   rpcPort: 443,
   rpcToken: "",
   indexerUrl: "https://mainnet-idx.voi.nodely.dev",

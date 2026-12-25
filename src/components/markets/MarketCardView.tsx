@@ -26,6 +26,10 @@ import {
 import { ARC200Service } from "@/services/arc200Service";
 import { migrationBalanceEffectKey } from "./migrationBalanceEffectKey";
 import { MarketRowStatusBadges } from "./MarketRowStatusBadges";
+import {
+  isMarketRowPaused,
+  PAUSED_MARKET_FIGURES_CLASS,
+} from "@/utils/marketsPausedDisplay";
 import algorandService from "@/services/algorandService";
 import { useNumberI18n } from "@/contexts/LocaleSettingsContext";
 
@@ -272,7 +276,9 @@ const MarketCardView = ({
             </div>
 
             {/* APY and Supply/Borrow Info */}
-            <div className="grid grid-cols-2 gap-4 sm:gap-2 md:grid-cols-2 text-center">
+            <div className={`grid grid-cols-2 gap-4 sm:gap-2 md:grid-cols-2 text-center ${
+              isMarketRowPaused(market) ? PAUSED_MARKET_FIGURES_CLASS : ""
+            }`}>
               <div className="flex flex-col items-center md:items-start">
                 <div className="text-sm text-muted-foreground mb-1">Supply APY</div>
                 <Badge
@@ -325,7 +331,9 @@ const MarketCardView = ({
             </div>
 
             {market.asset !== "WAD" && (
-              <div className="text-center">
+              <div className={`text-center ${
+                isMarketRowPaused(market) ? PAUSED_MARKET_FIGURES_CLASS : ""
+              }`}>
                 <div className="flex items-center justify-center md:justify-between mb-2">
                   <span className="text-sm text-muted-foreground">Utilization</span>
                   <span className="text-sm font-medium ml-2 md:ml-0">{formatPercent(market.utilization / 100, { maximumFractionDigits: 2 })}</span>
@@ -337,6 +345,7 @@ const MarketCardView = ({
             )}
 
             <div className="flex flex-col gap-2 pt-1">
+              {isMarketRowPaused(market) ? null : (
               <div className="flex gap-2 justify-center md:justify-start">
                 <DorkFiButton
                   variant="secondary"
@@ -349,17 +358,28 @@ const MarketCardView = ({
                   }
                   onClick={e => {
                     e.stopPropagation();
+                    if (
+                      market.marketInfo?.isPaused ||
+                      isAtDepositCap(Number(market.totalSupply ?? 0), Number(market.supplyCap ?? 0))
+                    ) {
+                      return;
+                    }
                     onDepositClick(
                       market.asset,
                       market.marketInfo?.poolId || market.poolId,
                       (market as { _sortKey?: string })._sortKey
                     );
                   }}
-                  disabled={isAtDepositCap(Number(market.totalSupply ?? 0), Number(market.supplyCap ?? 0))}
-                  title={
+                  disabled={
+                    Boolean(market.marketInfo?.isPaused) ||
                     isAtDepositCap(Number(market.totalSupply ?? 0), Number(market.supplyCap ?? 0))
-                      ? "Market at supply cap"
-                      : undefined
+                  }
+                  title={
+                    market.marketInfo?.isPaused
+                      ? "Market is paused"
+                      : isAtDepositCap(Number(market.totalSupply ?? 0), Number(market.supplyCap ?? 0))
+                        ? "Market at supply cap"
+                        : undefined
                   }
                 >Supply</DorkFiButton>
                 <DorkFiButton
@@ -373,21 +393,30 @@ const MarketCardView = ({
                   }
                   onClick={e => {
                     e.stopPropagation();
-                    if (isAtBorrowCap(Number(market.totalBorrow ?? 0), Number(market.borrowCap ?? 0))) return;
+                    if (
+                      market.marketInfo?.isPaused ||
+                      isAtBorrowCap(Number(market.totalBorrow ?? 0), Number(market.borrowCap ?? 0))
+                    ) return;
                     onBorrowClick(
                       market.asset,
                       market.marketInfo?.poolId || market.poolId,
                       (market as { _sortKey?: string })._sortKey
                     );
                   }}
-                  disabled={isAtBorrowCap(Number(market.totalBorrow ?? 0), Number(market.borrowCap ?? 0))}
-                  title={
+                  disabled={
+                    Boolean(market.marketInfo?.isPaused) ||
                     isAtBorrowCap(Number(market.totalBorrow ?? 0), Number(market.borrowCap ?? 0))
-                      ? "Market at borrow cap"
-                      : undefined
+                  }
+                  title={
+                    market.marketInfo?.isPaused
+                      ? "Market is paused"
+                      : isAtBorrowCap(Number(market.totalBorrow ?? 0), Number(market.borrowCap ?? 0))
+                        ? "Market at borrow cap"
+                        : undefined
                   }
                 >Borrow</DorkFiButton>
               </div>
+              )}
               {(() => {
                 // Get token to access originalSymbol if market override exists
                 const tokens = getAllTokensWithDisplayInfo(currentNetwork);

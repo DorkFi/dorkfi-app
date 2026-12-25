@@ -22,6 +22,7 @@ const Analytics = lazy(() => import("./pages/Analytics"));
 const Governance = lazy(() => import("./pages/Governance"));
 const PoolsPage = lazy(() => import("./pages/Pools"));
 const PortfolioPage = lazy(() => import("./pages/PortfolioPage"));
+const RepayOnBehalfPage = lazy(() => import("./pages/RepayOnBehalf"));
 const GasStationPage = lazy(() => import("./pages/GasStation"));
 const LiquidationMarketsPage = lazy(() => import("./pages/LiquidationMarkets"));
 
@@ -177,6 +178,22 @@ function App() {
                 element={
                   <Suspense fallback={<LazyRouteFallback />}>
                     <PortfolioPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/repay-on-behalf"
+                element={
+                  <Suspense fallback={<LazyRouteFallback />}>
+                    <RepayOnBehalfPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/repay-on-behalf/:address"
+                element={
+                  <Suspense fallback={<LazyRouteFallback />}>
+                    <RepayOnBehalfPage />
                   </Suspense>
                 }
               />

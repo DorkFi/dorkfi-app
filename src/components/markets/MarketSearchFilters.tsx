@@ -45,6 +45,7 @@ interface MarketSearchFiltersProps {
   hasActiveFilters?: boolean;
   onClearAll?: () => void;
   embedded?: boolean;
+  pausedNotice?: string | null;
 }
 
 function FilterChip({
@@ -97,6 +98,7 @@ const MarketSearchFilters = ({
   hasActiveFilters = false,
   onClearAll,
   embedded = false,
+  pausedNotice = null,
 }: MarketSearchFiltersProps) => {
   const handleSortFieldChange = (field: SortField) => {
     onSortChange(field, sortOrder);
@@ -250,6 +252,14 @@ const MarketSearchFilters = ({
             </FilterChip>
           )}
         </div>
+        {pausedNotice ? (
+          <p
+            className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-sm text-amber-900 dark:text-amber-100"
+            role="status"
+          >
+            {pausedNotice}
+          </p>
+        ) : null}
       </div>
     </div>
   );

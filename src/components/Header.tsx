@@ -45,6 +45,7 @@ const Header = ({ activeTab, onTabChange }: HeaderProps = {}) => {
     }
     if (location.pathname === "/governance") return "governance";
     if (location.pathname === "/portfolio" || location.pathname.startsWith("/portfolio/")) return "portfolio";
+    if (location.pathname === "/repay-on-behalf" || location.pathname.startsWith("/repay-on-behalf/")) return "repay-on-behalf";
     if (location.pathname === "/market") return "markets";
     return "markets";
   })();

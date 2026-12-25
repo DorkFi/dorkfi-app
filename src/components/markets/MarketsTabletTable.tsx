@@ -9,6 +9,12 @@ import APYDisplay from "@/components/APYDisplay";
 import BorrowAPYDisplay from "@/components/BorrowAPYDisplay";
 import STokenTabletRow from "./STokenTabletRow";
 import { MarketRowTokenIcon } from "./MarketRowTokenIcon";
+import { MarketRowStatusBadges } from "./MarketRowStatusBadges";
+import {
+  compareOpenMarketsFirst,
+  isMarketRowPaused,
+  PAUSED_MARKET_METRICS_CLASS,
+} from "@/utils/marketsPausedDisplay";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { useWallet } from "@txnlab/use-wallet-react";
 import {
@@ -262,6 +268,10 @@ const MarketsTabletTable = ({
     // Sort markets within each group: A markets first, then B markets
     Object.keys(groups).forEach((symbol) => {
       groups[symbol].sort((a, b) => {
+        if (sortField === "default") {
+          const pauseCmp = compareOpenMarketsFirst(a, b);
+          if (pauseCmp !== 0) return pauseCmp;
+        }
         const poolIdA = getPoolIdForSorting(a);
         const poolIdB = getPoolIdForSorting(b);
         
@@ -293,6 +303,9 @@ const MarketsTabletTable = ({
       if (sortField === "default") {
         const groupA = groups[keyA];
         const groupB = groups[keyB];
+        const aOpen = groupA.some((m) => !isMarketRowPaused(m));
+        const bOpen = groupB.some((m) => !isMarketRowPaused(m));
+        if (aOpen !== bOpen) return aOpen ? -1 : 1;
         const defaultVal = (m: OnDemandMarketData) =>
           Math.max(Number(m.totalSupplyUSD) || 0, Number(m.totalBorrowUSD) || 0);
         const maxA = Math.max(...groupA.map(defaultVal));
@@ -371,7 +384,7 @@ const MarketsTabletTable = ({
         key={key || `${market.asset}-${market.marketInfo?.poolId || 'default'}`}
         className={`hover:bg-ocean-teal/5 cursor-pointer transition-colors ${
           isNested ? "bg-gray-50/50 dark:bg-slate-700/50" : ""
-        }`}
+        } ${isMarketRowPaused(market) ? PAUSED_MARKET_METRICS_CLASS : ""}`}
         onClick={() => onRowClick(market)}
         onMouseEnter={() => onRowMouseEnter?.(market)}
       >
@@ -407,6 +420,7 @@ const MarketsTabletTable = ({
             <div className="flex flex-col items-start gap-0.5 whitespace-nowrap">
               <span className="font-semibold text-sm leading-tight">{market.asset}</span>
               <Badge variant="outline" className="text-xs px-2.5 py-0.5 h-5 flex items-center justify-center whitespace-nowrap min-w-fit">CF {Math.round(market.collateralFactor)}%</Badge>
+              <MarketRowStatusBadges market={market} />
             </div>
           </div>
         </TableCell>
@@ -586,6 +600,7 @@ const MarketsTabletTable = ({
                 migrationBalance={migrationBalance || undefined}
                 isLoadingBalance={isLoadingBalance}
                 isSToken={market.isSToken}
+                paused={Boolean(market.marketInfo?.isPaused)}
               />
             );
           })()}
@@ -669,7 +684,9 @@ const MarketsTabletTable = ({
             return (
               <React.Fragment key={symbol}>
                 {/* Main collapsible row */}
-                <TableRow className="hover:bg-ocean-teal/5 transition-colors">
+                <TableRow className={`hover:bg-ocean-teal/5 transition-colors ${
+                  isMarketRowPaused(mainMarket) ? PAUSED_MARKET_METRICS_CLASS : ""
+                }`}>
                   <TableCell className="text-center">
                     <div className="flex items-center justify-center gap-2">
                       {(() => {
@@ -737,6 +754,7 @@ const MarketsTabletTable = ({
                       <div className="flex flex-col items-start gap-0.5 whitespace-nowrap">
                         <span className="font-semibold text-sm leading-tight">{mainMarket.asset}</span>
                         <Badge variant="outline" className="text-xs px-2 py-0.5 h-4 flex items-center justify-center">CF {Math.round(mainMarket.collateralFactor)}%</Badge>
+                        <MarketRowStatusBadges market={mainMarket} />
                       </div>
                       <button
                         onClick={(e) => {
@@ -890,6 +908,7 @@ const MarketsTabletTable = ({
                           isSToken={mainMarket.isSToken}
                           depositDisabled={depositCapReached}
                           borrowDisabled={borrowCapReached}
+                          paused={Boolean(mainMarket.marketInfo?.isPaused)}
                         />
                       );
                     })()}

@@ -47,6 +47,10 @@ import { useFolksMainnetWethNttPoolLiveApyPercent } from "@/hooks/useFolksMainne
 import { resolveTokenIconBadgeUrl } from "@/utils/tokenImageUtils";
 import { withRpcReadCache, getRpcReadCache } from "@/utils/rpcReadCache";
 import { effectiveHasRewards } from "@/constants/algorandAMarketRewards";
+import {
+  compareOpenMarketsFirst,
+  isMarketRowPaused,
+} from "@/utils/marketsPausedDisplay";
 
 export interface OnDemandMarketData {
   asset: string;
@@ -1383,7 +1387,6 @@ export const useOnDemandMarketData = ({
   const newMarketsCount = useMemo(() => {
     return marketDataArray.filter((market) => {
       if (!market.isNew) return false;
-      if (market.marketInfo?.isPaused) return false;
       return true;
     }).length;
   }, [marketDataArray]);
@@ -1391,7 +1394,6 @@ export const useOnDemandMarketData = ({
   const rewardMarketsCount = useMemo(() => {
     return marketDataArray.filter((market) => {
       if (!market.hasRewards) return false;
-      if (market.marketInfo?.isPaused) return false;
       return true;
     }).length;
   }, [marketDataArray]);
@@ -1423,24 +1425,56 @@ export const useOnDemandMarketData = ({
   const multiPoolMarketsCount = useMemo(() => {
     return marketDataArray.filter((market) => {
       if (!multiPoolAssetKeys.has(market.asset.toLowerCase())) return false;
-      if (market.marketInfo?.isPaused) return false;
       return true;
     }).length;
   }, [marketDataArray, multiPoolAssetKeys]);
 
   const wadMintMarket = useMemo(() => {
-    return (
-      marketDataArray.find(
-        (m) => isWadMintMarket(m) && !m.marketInfo?.isPaused
-      ) ?? null
-    );
-  }, [marketDataArray]);
+    const wad = marketDataArray.find((m) => isWadMintMarket(m)) ?? null;
+    if (!wad) return null;
+    // A paused WAD mint row sorts with the other paused markets in the table.
+    if (isMarketRowPaused(wad)) return null;
+    if (newMarketsOnly && !wad.isNew) return null;
+    if (rewardMarketsOnly && wad.hasRewards !== true) return null;
+    if (multiPoolOnly && !multiPoolAssetKeys.has(wad.asset.toLowerCase())) {
+      return null;
+    }
+    if (marketFilter !== "all") {
+      const nid = currentNetwork as NetworkId;
+      if (
+        getMarketLabel(nid, marketRowPoolIdForFilter(wad) || undefined) !==
+        marketFilter
+      ) {
+        return null;
+      }
+    }
+    const q = searchTerm.toLowerCase();
+    if (q) {
+      const assetMatch = wad.asset.toLowerCase().includes(q);
+      const cs = wad.configSymbol?.toLowerCase();
+      if (!assetMatch && !(cs != null && cs !== "" && cs.includes(q))) {
+        return null;
+      }
+    }
+    return wad;
+  }, [
+    marketDataArray,
+    newMarketsOnly,
+    rewardMarketsOnly,
+    multiPoolOnly,
+    multiPoolAssetKeys,
+    marketFilter,
+    currentNetwork,
+    searchTerm,
+  ]);
 
   // Filter and sort data
   const { filteredData, totalPages, paginatedData } = useMemo(() => {
-    // Filter out paused markets and the standalone WAD Mint card market
+    // Keep paused markets visible so the table can show a paused state.
+    // An open WAD mint market stays on the standalone card; a paused one
+    // joins the table so it can sort with the other paused rows.
     let filtered = marketDataArray.filter(
-      (market) => !market.marketInfo?.isPaused && !isWadMintMarket(market)
+      (market) => !isWadMintMarket(market) || isMarketRowPaused(market)
     );
     // New markets only (config-driven)
     if (newMarketsOnly) {
@@ -1478,8 +1512,10 @@ export const useOnDemandMarketData = ({
     const isNumericField = NUMERIC_SORT_FIELDS.includes(sortField);
     const isDefaultSort = sortField === "default";
     filtered.sort((a, b) => {
-      // Default sort: greater of totalSupplyUSD and totalBorrowUSD (desc = largest first)
+      // Default sort: open markets first, then greater of totalSupplyUSD and totalBorrowUSD
       if (isDefaultSort) {
+        const pauseCmp = compareOpenMarketsFirst(a, b);
+        if (pauseCmp !== 0) return pauseCmp;
         const aNum = Math.max(
           Number(a.totalSupplyUSD) || 0,
           Number(a.totalBorrowUSD) || 0
@@ -1613,6 +1649,7 @@ export const useOnDemandMarketData = ({
 
   return {
     data: paginatedData,
+    filteredMarkets: filteredData,
     totalItems: filteredData.length,
     totalPages,
     currentPage,

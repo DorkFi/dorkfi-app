@@ -1,6 +1,7 @@
-import { Sparkles, Gift, Ban } from "lucide-react";
+import { Sparkles, Gift, Ban, Pause } from "lucide-react";
 import type { OnDemandMarketData } from "@/hooks/useOnDemandMarketData";
 import { isAtBorrowCap, isAtDepositCap } from "@/constants/lendingCaps";
+import { isMarketRowPaused } from "@/utils/marketsPausedDisplay";
 import { cn } from "@/lib/utils";
 
 interface MarketRowStatusBadgesProps {
@@ -37,7 +38,7 @@ function CapBadge({
 }
 
 /**
- * Compact row badges: new listing, rewards, supply/borrow cap.
+ * Compact row badges: paused, new listing, rewards, supply/borrow cap.
  */
 export function MarketRowStatusBadges({
   market,
@@ -49,10 +50,13 @@ export function MarketRowStatusBadges({
   );
   const atBorrowCap = isAtBorrowCap(market.totalBorrow, market.borrowCap);
 
-  const showNew = market.isNew;
-  const showRewards = market.hasRewards;
+  const showPaused = isMarketRowPaused(market);
+  const showNew = !showPaused && market.isNew;
+  const showRewards = !showPaused && market.hasRewards;
+  const showSupplyCap = !showPaused && atSupplyCap;
+  const showBorrowCap = !showPaused && atBorrowCap;
 
-  if (!showNew && !showRewards && !atSupplyCap && !atBorrowCap) {
+  if (!showPaused && !showNew && !showRewards && !showSupplyCap && !showBorrowCap) {
     return null;
   }
 
@@ -63,6 +67,19 @@ export function MarketRowStatusBadges({
         className
       )}
     >
+      {showPaused && (
+        <span
+          className={cn(
+            statusBadgeBase,
+            "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+          )}
+          title="Market is paused"
+          aria-label="Market is paused"
+        >
+          <Pause className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden />
+          Paused
+        </span>
+      )}
       {showNew && (
         <span
           className={cn(
@@ -85,14 +102,14 @@ export function MarketRowStatusBadges({
           Rewards
         </span>
       )}
-      {atSupplyCap && (
+      {showSupplyCap && (
         <CapBadge
           label="Supply cap"
           shortLabel="S. cap"
           title="Supply cap nearly full"
         />
       )}
-      {atBorrowCap && (
+      {showBorrowCap && (
         <CapBadge
           label="Borrow cap"
           shortLabel="B. cap"
