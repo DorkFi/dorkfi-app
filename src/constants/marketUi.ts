@@ -66,7 +66,7 @@ export function borrowApyBadgeClassName(
   return fallbackClassName;
 }
 
-/** Background classes for A–F pool letter badges (markets table, portfolio, lists). */
+/** Background classes for A–G pool letter badges (markets table, portfolio, lists). */
 export function marketPoolBadgeBgClassName(
   label: string | null | undefined
 ): string {
@@ -76,5 +76,6 @@ export function marketPoolBadgeBgClassName(
   if (label === "D") return "bg-amber-500 dark:bg-amber-600";
   if (label === "E") return "bg-indigo-500 dark:bg-indigo-600";
   if (label === "F") return "bg-rose-500 dark:bg-rose-600";
+  if (label === "G") return "bg-emerald-500 dark:bg-emerald-600";
   return "bg-slate-500 dark:bg-slate-600";
 }

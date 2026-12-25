@@ -60,6 +60,10 @@ import {
 import algosdk from "algosdk";
 import BigNumber from "bignumber.js";
 import { withRpcReadCache, invalidateRpcReadCache } from "@/utils/rpcReadCache";
+import {
+  isOnchainPauseFlagEnabled,
+  resolveMarketPausedFlag,
+} from "@/utils/onchainPauseFlag";
 import { getAccountAssetHoldingAmountAtomic } from "@/utils/algodAccountAssetAmount";
 import { calcDepositReturn } from "@folks-finance/algorand-sdk";
 import {
@@ -702,6 +706,110 @@ export const fetchMarketInfoFromContract = async (
   }
 };
 
+const ONCHAIN_PAUSE_CACHE_TTL_MS = 30_000;
+const ONCHAIN_PAUSE_CONCURRENCY = 6;
+
+function onchainPauseCacheKey(
+  networkId: NetworkId,
+  poolId: string,
+  marketId: string
+): string {
+  return `marketPause:${networkId}:${poolId}:${marketId}`;
+}
+
+/**
+ * Read `get_market` pause (return index 0) from chain.
+ * Returns null when the contract read fails so callers can keep the API bit.
+ */
+export async function fetchOnchainMarketPaused(
+  poolId: string,
+  marketId: string,
+  networkId: NetworkId,
+  options?: { bypassCache?: boolean }
+): Promise<boolean | null> {
+  if (!isAlgorandCompatibleNetwork(networkId)) return null;
+  const cacheKey = onchainPauseCacheKey(networkId, poolId, marketId);
+  const read = async (): Promise<boolean | null> => {
+    try {
+      const networkConfig = getNetworkConfig(networkId);
+      const clients = await algorandService.initializeClientsForReads(
+        networkConfig.walletNetworkId as AlgorandNetwork
+      );
+      const ci = new CONTRACT(
+        Number(poolId),
+        clients.algod,
+        undefined,
+        { ...LendingPoolAppSpec.contract, events: [] },
+        {
+          addr: algosdk.encodeAddress(
+            algosdk.getApplicationAddress(Number(poolId)).publicKey
+          ),
+          sk: new Uint8Array(),
+        }
+      );
+      ci.setFee(5000);
+      const marketR = await ci.get_market(Number(marketId));
+      if (!marketR.success || !Array.isArray(marketR.returnValue)) {
+        return null;
+      }
+      return Boolean(marketR.returnValue[0]);
+    } catch (error) {
+      console.warn("fetchOnchainMarketPaused failed", {
+        poolId,
+        marketId,
+        networkId,
+        error,
+      });
+      return null;
+    }
+  };
+
+  if (options?.bypassCache) {
+    return read();
+  }
+  return withRpcReadCache(cacheKey, read, ONCHAIN_PAUSE_CACHE_TTL_MS, {
+    shouldCache: (value) => value !== null,
+  });
+}
+
+/** Overlay the on-chain pause flag onto API-built market info when the flag is on. */
+export async function applyOnchainPauseToMarketInfo(
+  marketInfo: MarketInfo,
+  options?: { bypassCache?: boolean }
+): Promise<MarketInfo> {
+  if (!isOnchainPauseFlagEnabled()) return marketInfo;
+  const chainPaused = await fetchOnchainMarketPaused(
+    marketInfo.poolId,
+    marketInfo.marketId,
+    marketInfo.networkId,
+    options
+  );
+  return {
+    ...marketInfo,
+    isPaused: resolveMarketPausedFlag({
+      apiPaused: marketInfo.isPaused,
+      chainPaused,
+    }),
+  };
+}
+
+/** Overlay on-chain pause flags for a batch of market rows. */
+export async function applyOnchainPauseToMarketInfos(
+  markets: MarketInfo[],
+  options?: { bypassCache?: boolean; concurrency?: number }
+): Promise<MarketInfo[]> {
+  if (!isOnchainPauseFlagEnabled() || markets.length === 0) return markets;
+  const next = markets.slice();
+  await runWithConcurrency(
+    next,
+    options?.concurrency ?? ONCHAIN_PAUSE_CONCURRENCY,
+    async (market, index) => {
+      next[index] = await applyOnchainPauseToMarketInfo(market, options);
+    }
+  );
+  return next;
+}
+
 /** Map key for bulk API market rows: `appId:marketId` (stringified). */
 export function marketDataLookupKey(
   appId: string | number,
@@ -1039,6 +1147,11 @@ export const fetchMarketInfo = async (
         );
         const chainData = await readFromContract();
         marketInfo = chainData ? await buildOrNull(chainData) : null;
+        fromApi = false;
+      }
+
+      if (marketInfo && fromApi) {
+        marketInfo = await applyOnchainPauseToMarketInfo(marketInfo);
       }
 
       console.log("fetchMarketInfo marketInfo", { marketInfo });

@@ -21,6 +21,8 @@ import {
 } from "@/config";
 import { runWithConcurrency } from "@/utils/runWithConcurrency";
 import {
+  applyOnchainPauseToMarketInfo,
+  applyOnchainPauseToMarketInfos,
   buildMarketInfoFromRawMarketData,
   fetchBulkApiMarketDataMap,
   fetchMarketInfo,
@@ -28,6 +30,7 @@ import {
   type MarketData,
   type MarketInfo,
 } from "@/services/lendingService";
+import { isOnchainPauseFlagEnabled } from "@/utils/onchainPauseFlag";
 import {
   estimateFolksDepositMintedFAssetAmount,
   folksFAssetHumanToUnderlyingHuman,
@@ -267,7 +270,7 @@ const NUMERIC_SORT_FIELDS: SortField[] = [
   "utilization",
 ];
 
-export type MarketFilter = "all" | "A" | "B" | "D";
+export type MarketFilter = "all" | "A" | "B" | "D" | "G";
 
 function getRewardsMetaForTokenRow(
   networkId: NetworkId,
@@ -311,7 +314,7 @@ interface UseOnDemandMarketDataProps {
   pageSize?: number;
   autoLoad?: boolean; // Whether to automatically load markets when they come into view
   throttleMs?: number; // Throttle duration in milliseconds (default: 1 minute)
-  marketFilter?: MarketFilter; // "all" | "A" | "B" | "D" (third lending pool when configured)
+  marketFilter?: MarketFilter; // "all" | "A" | "B" | "D" | "G" (extra lending pools when configured)
   /** When true, only markets flagged as new (recent `dataAddedAt` in config) are shown. */
   newMarketsOnly?: boolean;
   /** When true, only markets with effective `hasRewards` (config, feature flag, and excess gate) are shown. */
@@ -1054,13 +1057,39 @@ export const useOnDemandMarketData = ({
               sessionCached,
               tokenMarketKeySet
             );
+            let cachedRows = scopedCached;
+            if (isOnchainPauseFlagEnabled()) {
+              const cachedInfos = Object.values(scopedCached)
+                .map((row) => row.marketInfo)
+                .filter((info): info is MarketInfo => Boolean(info));
+              const pausedInfos = await applyOnchainPauseToMarketInfos(
+                cachedInfos
+              );
+              if (!isCurrent()) return;
+              const pausedByKey = new Map(
+                pausedInfos.map((info) => [
+                  marketDataLookupKey(info.poolId, info.marketId),
+                  info,
+                ])
+              );
+              cachedRows = { ...scopedCached };
+              for (const [key, row] of Object.entries(scopedCached)) {
+                const info = row.marketInfo;
+                if (!info) continue;
+                const pausedInfo = pausedByKey.get(
+                  marketDataLookupKey(info.poolId, info.marketId)
+                );
+                if (!pausedInfo) continue;
+                cachedRows[key] = { ...row, marketInfo: pausedInfo };
+              }
+            }
             setMarketsData((prev) => ({
               ...pickMarketsDataForKeys(prev, tokenMarketKeySet),
-              ...scopedCached,
+              ...cachedRows,
             }));
             setLoadingMarkets((prev) => {
               const next = new Set(prev);
-              for (const k of Object.keys(scopedCached)) next.delete(k);
+              for (const k of Object.keys(cachedRows)) next.delete(k);
               return next;
             });
           }
@@ -1087,6 +1116,14 @@ export const useOnDemandMarketData = ({
         };
         const refineJobs: RefineJob[] = [];
         const phaseAUpdates: Record<string, OnDemandMarketData> = {};
+        const phaseABuilds: {
+          token: (typeof tokens)[0];
+          raw: MarketData;
+          tokenPoolId: string;
+          marketId: string;
+          tokenMarketKey: string;
+          marketInfo: MarketInfo;
+        }[] = [];
 
         // Phase A: CPU-only build from bulk API (no oracle / Folks RPC) → paint ASAP.
         for (const token of tokens) {
@@ -1140,19 +1177,13 @@ export const useOnDemandMarketData = ({
               gapFillTokens.push(token);
               continue;
             }
-            phaseAUpdates[tokenMarketKey] = await buildOnDemandRow(
-              token,
-              marketInfo,
-              String(tokenPoolId),
-              { deferExtras: true }
-            );
-            if (!isCurrent()) return;
-            refineJobs.push({
+            phaseABuilds.push({
               token,
               raw,
               tokenPoolId: String(tokenPoolId),
               marketId: String(marketId),
               tokenMarketKey,
+              marketInfo,
             });
           } catch (error) {
             console.error(
@@ -1161,6 +1192,33 @@ export const useOnDemandMarketData = ({
             );
             gapFillTokens.push(token);
           }
+        }
+
+        if (!isCurrent()) return;
+
+        const phaseAInfos = await applyOnchainPauseToMarketInfos(
+          phaseABuilds.map((build) => build.marketInfo),
+          { bypassCache }
+        );
+        if (!isCurrent()) return;
+
+        for (let i = 0; i < phaseABuilds.length; i++) {
+          const build = phaseABuilds[i];
+          const marketInfo = phaseAInfos[i] ?? build.marketInfo;
+          phaseAUpdates[build.tokenMarketKey] = await buildOnDemandRow(
+            build.token,
+            marketInfo,
+            build.tokenPoolId,
+            { deferExtras: true }
+          );
+          if (!isCurrent()) return;
+          refineJobs.push({
+            token: build.token,
+            raw: build.raw,
+            tokenPoolId: build.tokenPoolId,
+            marketId: build.marketId,
+            tokenMarketKey: build.tokenMarketKey,
+          });
         }
 
         if (!isCurrent()) return;
@@ -1195,14 +1253,19 @@ export const useOnDemandMarketData = ({
             async (job) => {
               if (!isCurrent()) return;
               try {
-                const marketInfo = await buildMarketInfoFromRawMarketData(
+                const builtInfo = await buildMarketInfoFromRawMarketData(
                   job.raw,
                   job.tokenPoolId,
                   job.marketId,
                   currentNetwork,
                   { applyOracle: true }
                 );
-                if (!isCurrent() || !marketInfo) return;
+                if (!isCurrent() || !builtInfo) return;
+                const marketInfo = await applyOnchainPauseToMarketInfo(
+                  builtInfo,
+                  { bypassCache }
+                );
+                if (!isCurrent()) return;
                 const row = await buildOnDemandRow(
                   job.token,
                   marketInfo,
@@ -1368,7 +1431,7 @@ export const useOnDemandMarketData = ({
     return rows;
   }, [marketsData, loadingMarkets, tokenMarketKeys]);
 
-  /** Lending pool app ids in order: A = [0], B = [1], D = [2] when present. */
+  /** Lending pool app ids in config order (A, B, C, D, E, F, G on Algorand prod). */
   const lendingPools = useMemo(() => {
     try {
       return getLendingPools(currentNetwork as NetworkId) ?? [];
@@ -1381,6 +1444,13 @@ export const useOnDemandMarketData = ({
     const nid = currentNetwork as NetworkId;
     return lendingPools.some(
       (pid) => getMarketLabel(nid, String(pid)) === "D"
+    );
+  }, [lendingPools, currentNetwork]);
+
+  const hasGMarketTab = useMemo(() => {
+    const nid = currentNetwork as NetworkId;
+    return lendingPools.some(
+      (pid) => getMarketLabel(nid, String(pid)) === "G"
     );
   }, [lendingPools, currentNetwork]);
 
@@ -1490,8 +1560,8 @@ export const useOnDemandMarketData = ({
         multiPoolAssetKeys.has(market.asset.toLowerCase())
       );
     }
-    // Filter by market letter (A / B / D) via {@link getMarketLabel}, not raw `lendingPools` index —
-    // prod has pools [A, B, D] and token/API pool ids must match the label map, not only [0]/[1].
+    // Filter by market letter (A / B / D / G) via {@link getMarketLabel}, not raw `lendingPools` index —
+    // prod has pools [A, B, C, D, E, F, G] and token/API pool ids must match the label map, not only [0]/[1].
     if (marketFilter !== "all") {
       const nid = currentNetwork as NetworkId;
       filtered = filtered.filter(
@@ -1669,5 +1739,6 @@ export const useOnDemandMarketData = ({
     rewardMarketsCount,
     multiPoolMarketsCount,
     hasDMarketTab,
+    hasGMarketTab,
   };
 };

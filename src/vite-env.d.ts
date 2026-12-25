@@ -55,6 +55,11 @@ interface ImportMetaEnv {
    * When `true` or `1`, show Voi B-market WAD bonus rewards. Default off.
    */
   readonly VITE_ENABLE_VOI_WAD_REWARDS?: string;
+  /**
+   * Read market pause from chain `get_market`. Default on.
+   * Set `false` or `0` to keep the market-data API pause bit.
+   */
+  readonly VITE_USE_ONCHAIN_PAUSE_FLAG?: string;
   /** Extra Privy allowed origins (comma-separated). Also add them in the Privy dashboard. */
   readonly VITE_PRIVY_ALLOWED_ORIGINS?: string;
   /** MoonPay publishable key (`pk_test_…` / `pk_live_…`) for Easy Start sell widget. */

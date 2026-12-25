@@ -32,6 +32,7 @@ interface MarketSearchFiltersProps {
   marketFilter: MarketFilter;
   onMarketFilterChange: (value: MarketFilter) => void;
   hasDMarketTab: boolean;
+  hasGMarketTab?: boolean;
   isMobile?: boolean;
   newMarketsCount?: number;
   newMarketsOnly?: boolean;
@@ -85,6 +86,7 @@ const MarketSearchFilters = ({
   marketFilter,
   onMarketFilterChange,
   hasDMarketTab,
+  hasGMarketTab = false,
   isMobile = false,
   newMarketsCount = 0,
   newMarketsOnly = false,
@@ -135,6 +137,7 @@ const MarketSearchFilters = ({
               value={marketFilter}
               onChange={onMarketFilterChange}
               hasDMarketTab={hasDMarketTab}
+              hasGMarketTab={hasGMarketTab}
               isMobile={isMobile}
             />
           </div>
