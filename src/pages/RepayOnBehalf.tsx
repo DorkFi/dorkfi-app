@@ -28,12 +28,12 @@ import {
   fetchUserBorrowRowsFromChain,
   repayOnBehalf,
 } from "@/services/lendingService";
-import dorkfiAPIService from "@/services/dorkfiAPIService";
 import algorandService, { AlgorandNetwork } from "@/services/algorandService";
 import { ARC200Service } from "@/services/arc200Service";
 import {
   getCachedAccountInformation,
   getCachedAsaHoldingAtomic,
+  invalidateWalletBalanceRpc,
 } from "@/utils/walletBalanceRpc";
 import { spendableAlgoHumanFromAccount } from "@/utils/algorandWalletBalance";
 import { getExplorerTransactionUrl } from "@/utils/explorerLinks";
@@ -118,23 +118,6 @@ async function loadBeneficiaryUserRows(
   onProgress?: (progress: LoadProgress) => void
 ): Promise<UserDataLike[]> {
   onProgress?.({
-    label: "Looking up account…",
-    completed: 0,
-    total: 0,
-  });
-
-  try {
-    const apiResponse = await dorkfiAPIService.getUser(address);
-    const userData = (apiResponse.data as { userData?: UserDataLike[] } | undefined)
-      ?.userData;
-    if (apiResponse.success && Array.isArray(userData) && userData.length > 0) {
-      return userData.filter(hasScaledBorrows);
-    }
-  } catch (error) {
-    console.warn("[RepayOnBehalf] API user lookup failed, reading chain:", error);
-  }
-
-  onProgress?.({
     label: "Checking pools on chain…",
     completed: 0,
     total: 0,
@@ -189,10 +172,15 @@ async function loadBeneficiaryBorrows(
       if (!tokenConfig) return;
 
       const decimals = tokenConfig.decimals || token.decimals || 6;
-      const marketInfo = await fetchMarketInfo(poolId, marketId, networkId);
+      const marketInfo = await fetchMarketInfo(
+        poolId,
+        marketId,
+        networkId,
+        "contract"
+      );
       const debt = debtFromScaledBorrows(
         row.scaledBorrows,
-        marketInfo?.borrowIndex ?? row.borrowIndex,
+        row.borrowIndex ?? marketInfo?.borrowIndex,
         decimals
       );
       if (!(debt > 0)) return;
@@ -294,6 +282,7 @@ const RepayOnBehalfPage = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadGeneration = useRef(0);
   const editedAmountKeys = useRef(new Set<string>());
+  const payerAddressRef = useRef<string | undefined>(undefined);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [walletBalances, setWalletBalances] = useState<Record<string, number>>(
     {}
@@ -312,12 +301,16 @@ const RepayOnBehalfPage = () => {
     }
   }, [navigate, queryAddress, routeAddress]);
 
+  payerAddressRef.current = activeAccount?.address;
+
   const loadBorrows = useCallback(async (address: string) => {
     const generation = ++loadGeneration.current;
+    const payer = payerAddressRef.current;
+    if (payer) invalidateWalletBalanceRpc(payer);
     setIsLoading(true);
     setLoadError(null);
     setLoadProgress({
-      label: "Looking up account…",
+      label: "Checking pools on chain…",
       completed: 0,
       total: 0,
     });
@@ -403,6 +396,10 @@ const RepayOnBehalfPage = () => {
       return;
     }
     setAddressError(null);
+    if (normalized === beneficiary) {
+      void loadBorrows(normalized);
+      return;
+    }
     navigate(repayOnBehalfPath(normalized));
   };
 
