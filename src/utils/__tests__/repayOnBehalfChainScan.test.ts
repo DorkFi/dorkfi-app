@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { poolNeedsBorrowMarketScan } from "@/utils/repayOnBehalfChainScan";
+import {
+  poolNeedsBorrowMarketScan,
+  uniqueBorrowMarketJobs,
+  uniqueBorrowUserRows,
+} from "@/utils/repayOnBehalfChainScan";
 
 describe("poolNeedsBorrowMarketScan", () => {
   it("scans a pool when the global-user read failed", () => {
@@ -36,5 +40,65 @@ describe("poolNeedsBorrowMarketScan", () => {
         totalBorrowValue: "not-a-number",
       })
     ).toBe(true);
+  });
+});
+
+describe("uniqueBorrowMarketJobs", () => {
+  it("keeps the first job when config lists the same market twice", () => {
+    expect(
+      uniqueBorrowMarketJobs([
+        {
+          networkId: "algorand-mainnet",
+          poolId: "3333688282",
+          marketId: "3527735223",
+        },
+        {
+          networkId: "algorand-mainnet",
+          poolId: "3333688282",
+          marketId: "3210682240",
+        },
+        {
+          networkId: "algorand-mainnet",
+          poolId: "3333688282",
+          marketId: "3527735223",
+        },
+      ])
+    ).toEqual([
+      {
+        networkId: "algorand-mainnet",
+        poolId: "3333688282",
+        marketId: "3527735223",
+      },
+      {
+        networkId: "algorand-mainnet",
+        poolId: "3333688282",
+        marketId: "3210682240",
+      },
+    ]);
+  });
+});
+
+describe("uniqueBorrowUserRows", () => {
+  it("drops a repeated pool market row", () => {
+    expect(
+      uniqueBorrowUserRows([
+        {
+          network: "algorand-mainnet",
+          poolId: "3333688282",
+          marketId: "3527735223",
+        },
+        {
+          network: "algorand-mainnet",
+          appId: "3333688282",
+          underlyingContractId: "3527735223",
+        },
+      ])
+    ).toEqual([
+      {
+        network: "algorand-mainnet",
+        poolId: "3333688282",
+        marketId: "3527735223",
+      },
+    ]);
   });
 });

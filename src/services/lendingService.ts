@@ -64,7 +64,11 @@ import {
   isOnchainPauseFlagEnabled,
   resolveMarketPausedFlag,
 } from "@/utils/onchainPauseFlag";
-import { poolNeedsBorrowMarketScan } from "@/utils/repayOnBehalfChainScan";
+import {
+  poolNeedsBorrowMarketScan,
+  uniqueBorrowMarketJobs,
+  uniqueBorrowUserRows,
+} from "@/utils/repayOnBehalfChainScan";
 import { getAccountAssetHoldingAmountAtomic } from "@/utils/algodAccountAssetAmount";
 import { calcDepositReturn } from "@folks-finance/algorand-sdk";
 import {
@@ -2056,20 +2060,22 @@ export const fetchUserBorrowRowsFromChain = async (
     }
   }
 
-  if (marketJobs.length === 0) {
+  const uniqueMarketJobs = uniqueBorrowMarketJobs(marketJobs);
+
+  if (uniqueMarketJobs.length === 0) {
     return [];
   }
 
   onProgress?.({
-    label: `Reading borrow markets 0 of ${marketJobs.length}…`,
+    label: `Reading borrow markets 0 of ${uniqueMarketJobs.length}…`,
     completed: 0,
-    total: marketJobs.length,
+    total: uniqueMarketJobs.length,
   });
 
   const userData: ChainUserDataRow[] = [];
   let marketsChecked = 0;
   await runWithConcurrency(
-    marketJobs,
+    uniqueMarketJobs,
     BORROW_CHAIN_SCAN_CONCURRENCY,
     async (job) => {
       try {
@@ -2104,15 +2110,15 @@ export const fetchUserBorrowRowsFromChain = async (
       } finally {
         marketsChecked += 1;
         onProgress?.({
-          label: `Reading borrow markets ${marketsChecked} of ${marketJobs.length}…`,
+          label: `Reading borrow markets ${marketsChecked} of ${uniqueMarketJobs.length}…`,
           completed: marketsChecked,
-          total: marketJobs.length,
+          total: uniqueMarketJobs.length,
         });
       }
     }
   );
 
-  return userData;
+  return uniqueBorrowUserRows(userData);
 };
 
 /**
@@ -7780,7 +7786,8 @@ export const repayOnBehalf = async (
   amount: string,
   userAddress: string,
   beneficiaryAddress: string,
-  networkId: NetworkId
+  networkId: NetworkId,
+  options?: { repayAdapterId?: string }
 ): Promise<
   | { success: boolean; txId?: string; error?: string }
   | { success: true; txns: string[] }
@@ -7792,6 +7799,7 @@ export const repayOnBehalf = async (
     userAddress,
     beneficiaryAddress,
     networkId,
+    repayAdapterId: options?.repayAdapterId,
   });
 
   try {
@@ -7836,10 +7844,113 @@ export const repayOnBehalf = async (
         throw new Error("Token not found");
       }
 
-      // Convert amount to proper units (considering decimals)
-      const bigAmount = BigInt(
+      const tokenConfigForRepay = resolveTokenConfigFromDisplayToken(
+        networkId,
+        token
+      );
+
+      const repayPhaseAdapters = tokenConfigForRepay
+        ? getTokenAdaptersForPhase(tokenConfigForRepay, "repay")
+        : [];
+      const folksForRepay = resolveRepayFolksAdapter(
+        tokenConfigForRepay ?? {},
+        options?.repayAdapterId
+      );
+
+      if (
+        tokenStandardIsFolksAsaBridge(tokenStandard) &&
+        repayPhaseAdapters.length > 0 &&
+        !folksForRepay
+      ) {
+        throw new Error(
+          "tokenStandard network-asa / asa-asa requires a Folks repay adapter when repay-phase adapters are configured."
+        );
+      }
+
+      /** ASA index for nt200 `deposit` axfer before repay_on_behalf. */
+      let nt200RepayAxferXaid =
+        token.underlyingAssetId != null &&
+        String(token.underlyingAssetId).trim() !== ""
+          ? Number(token.underlyingAssetId)
+          : NaN;
+
+      let repayArc200Units = BigInt(
         new BigNumber(amount).multipliedBy(10 ** token.decimals).toFixed(0)
       );
+
+      let folksMintTxns: algosdk.Transaction[] | null = null;
+
+      const normalizeFolksUnderlyingAssetId = (
+        raw: string | undefined | null
+      ): string => {
+        const s = String(raw ?? "").trim();
+        if (s === "" || s === "-") return "0";
+        return s;
+      };
+
+      if (repayPhaseAdapters.length > 0 && folksForRepay) {
+        for (const a of repayPhaseAdapters) {
+          if (a.type !== "folks") {
+            throw new Error(`Unsupported repay adapter type: ${a.type}`);
+          }
+        }
+        if (networkConfig.networkId !== "algorand-mainnet") {
+          throw new Error(
+            "Folks repay adapter is only supported on Algorand mainnet"
+          );
+        }
+        const fp = folksForRepay.folksParams;
+        if (!tokenConfigForRepay) {
+          throw new Error("Token config missing for Folks repay on behalf");
+        }
+        const cfgAssetStr = String(tokenConfigForRepay.assetId ?? "").trim();
+        const fpFAssetStr = String(fp.fAssetId ?? "").trim();
+        const fpUnderlyingNorm = normalizeFolksUnderlyingAssetId(fp.assetId);
+        const cfgAsUnderlyingNorm = normalizeFolksUnderlyingAssetId(
+          cfgAssetStr !== "" ? cfgAssetStr : undefined
+        );
+        const fAssetMatchesMarket =
+          fpFAssetStr !== "" && cfgAssetStr !== "" && cfgAssetStr === fpFAssetStr;
+        const underlyingMatches =
+          cfgAsUnderlyingNorm !== "" &&
+          cfgAsUnderlyingNorm === fpUnderlyingNorm;
+        if (!fAssetMatchesMarket && !underlyingMatches) {
+          throw new Error(
+            `Folks repay adapter pool does not match this token row (config assetId ${String(tokenConfigForRepay.assetId)} vs pool underlying ${fp.assetId} / fAsset ${fp.fAssetId})`
+          );
+        }
+        if (tokenStandardUsesAsaStyleNt200Txns(tokenStandard)) {
+          const fAsa = Number(fp.fAssetId);
+          if (!Number.isFinite(fAsa) || fAsa <= 0) {
+            throw new Error(
+              "Folks repay adapter (ASA): invalid folksParams.fAssetId for nt200 axfer"
+            );
+          }
+          nt200RepayAxferXaid = fAsa;
+        }
+        const skipFolksMint =
+          folksForRepay.repayWalletBasis === "market_token";
+        if (!skipFolksMint) {
+          const underlyingAtomic = BigInt(
+            new BigNumber(amount).multipliedBy(10 ** token.decimals).toFixed(0)
+          );
+          if (underlyingAtomic <= BigInt(0)) {
+            throw new Error("Repay amount must be positive");
+          }
+          folksMintTxns = await buildFolksDepositMintTxns({
+            poolName: fp.pool,
+            userAddress,
+            amount: underlyingAtomic,
+            algod: clients.algod,
+          });
+          const { mintedFAsset } = await estimateFolksDepositMintedFAssetAmount({
+            poolName: fp.pool,
+            underlyingAmount: underlyingAtomic,
+            algod: clients.algod,
+          });
+          repayArc200Units = mintedFAsset;
+        }
+      }
 
       const symbol = token.symbol;
 
@@ -7855,7 +7966,7 @@ export const repayOnBehalf = async (
       });
       const marketInfo = marketInfoOrConfigNtoken(
         await fetchMarketInfo(poolId, marketId, networkId),
-        resolveTokenConfigFromDisplayToken(networkId, token)?.nTokenId,
+        tokenConfigForRepay?.nTokenId,
         { action: "Repay", poolId, marketId, networkId }
       );
       console.log("marketInfo", { marketInfo });
@@ -7955,7 +8066,7 @@ export const repayOnBehalf = async (
       console.log("repayOnBehalf parameters:", {
         poolId: Number(poolId),
         marketId: Number(marketId),
-        amount: bigAmount,
+        amount: repayArc200Units,
         userAddress,
         beneficiaryAddress,
         tokenStandard,
@@ -7972,6 +8083,10 @@ export const repayOnBehalf = async (
       ]) {
         const buildN = [];
 
+        if (folksMintTxns && folksMintTxns.length > 0) {
+          buildN.push(...folksMintTxnsToArccjsExtraTxns(folksMintTxns));
+        }
+
         if (tokenStandard == "network") {
           // create balance box for pool
           // create balance box for user
@@ -7987,11 +8102,11 @@ export const repayOnBehalf = async (
           }
           // user withdraws from nt200 token
           {
-            const txnO = (await builder.token.deposit(bigAmount)).obj;
+            const txnO = (await builder.token.deposit(repayArc200Units)).obj;
             buildN.push({
               ...txnO,
               note: new TextEncoder().encode("nt200 deposit"),
-              payment: bigAmount,
+              payment: repayArc200Units,
               description: "nt200 deposit",
             });
           }
@@ -8025,10 +8140,10 @@ export const repayOnBehalf = async (
           }
           // deposit to arc200
           {
-            const txnO = (await builder.token.deposit(bigAmount)).obj;
+            const txnO = (await builder.token.deposit(repayArc200Units)).obj;
             const axfer = {
-              aamt: bigAmount,
-              xaid: Number(token.underlyingAssetId),
+              aamt: repayArc200Units,
+              xaid: nt200RepayAxferXaid,
             };
             buildN.push({
               ...txnO,
@@ -8047,11 +8162,12 @@ export const repayOnBehalf = async (
             );
           }
           const axfer = {
-            aamt: bigAmount,
+            aamt: repayArc200Units,
             xaid,
           };
-          const txnO = (await builder.arc200Exchange.arc200_redeem(bigAmount))
-            .obj;
+          const txnO = (
+            await builder.arc200Exchange.arc200_redeem(repayArc200Units)
+          ).obj;
           buildN.push({
             ...txnO,
             ...axfer,
@@ -8067,8 +8183,9 @@ export const repayOnBehalf = async (
           const addr = algosdk.encodeAddress(
             algosdk.getApplicationAddress(Number(poolId)).publicKey
           );
-          const txnO = (await builder.token.arc200_approve(addr, bigAmount))
-            .obj;
+          const txnO = (
+            await builder.token.arc200_approve(addr, repayArc200Units)
+          ).obj;
           buildN.push({
             ...txnO,
             note: new TextEncoder().encode(
@@ -8082,13 +8199,13 @@ export const repayOnBehalf = async (
         {
           console.log("repay_on_behalf", {
             marketId,
-            bigAmount,
+            repayArc200Units,
             beneficiaryAddress,
           });
           const txnO = (
             await builder.lending.repay_on_behalf(
               Number(marketId),
-              bigAmount,
+              repayArc200Units,
               beneficiaryAddress
             )
           ).obj as any;
