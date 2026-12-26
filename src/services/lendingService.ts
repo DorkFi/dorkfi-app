@@ -64,6 +64,7 @@ import {
   isOnchainPauseFlagEnabled,
   resolveMarketPausedFlag,
 } from "@/utils/onchainPauseFlag";
+import { poolNeedsBorrowMarketScan } from "@/utils/repayOnBehalfChainScan";
 import { getAccountAssetHoldingAmountAtomic } from "@/utils/algodAccountAssetAmount";
 import { calcDepositReturn } from "@folks-finance/algorand-sdk";
 import {
@@ -1932,6 +1933,186 @@ export const fetchUserDataFromChain = async (
     console.error("[fetchUserDataFromChain] Error:", error);
     return null;
   }
+};
+
+export type ChainScanProgress = {
+  label: string;
+  completed: number;
+  total: number;
+};
+
+const BORROW_CHAIN_SCAN_CONCURRENCY = 6;
+
+function lendingPoolReadContract(
+  poolId: string,
+  algod: Awaited<
+    ReturnType<typeof algorandService.initializeClientsForReads>
+  >["algod"]
+) {
+  const poolIdNum = Number(poolId);
+  const ci = new CONTRACT(
+    poolIdNum,
+    algod,
+    undefined,
+    { ...LendingPoolAppSpec.contract, events: [] },
+    {
+      addr: algosdk.encodeAddress(
+        algosdk.getApplicationAddress(poolIdNum).publicKey
+      ),
+      sk: new Uint8Array(),
+    }
+  );
+  ci.setFee(2000);
+  return ci;
+}
+
+/**
+ * Borrow-only chain fallback for repay-on-behalf.
+ * Probes `get_global_user` first, then `get_user` only on pools that still show debt.
+ * A failed pool probe still scans that pool so unindexed borrows are not dropped.
+ */
+export const fetchUserBorrowRowsFromChain = async (
+  userAddress: string,
+  onProgress?: (progress: ChainScanProgress) => void
+): Promise<ChainUserDataRow[]> => {
+  const poolJobs: Array<{ networkId: NetworkId; poolId: string }> = [];
+  for (const networkId of getEnabledNetworks()) {
+    if (!isAlgorandCompatibleNetwork(networkId)) continue;
+    for (const poolId of getNetworkConfig(networkId).contracts.lendingPools) {
+      poolJobs.push({ networkId, poolId: String(poolId) });
+    }
+  }
+
+  onProgress?.({
+    label: `Checking pools 0 of ${poolJobs.length}…`,
+    completed: 0,
+    total: poolJobs.length,
+  });
+
+  const poolsToScan: Array<{ networkId: NetworkId; poolId: string }> = [];
+  let poolsChecked = 0;
+  await runWithConcurrency(
+    poolJobs,
+    BORROW_CHAIN_SCAN_CONCURRENCY,
+    async (job) => {
+      let globalUserReadOk = false;
+      let totalBorrowValue: string | null = null;
+      try {
+        const networkConfig = getNetworkConfig(job.networkId);
+        const clients = await algorandService.initializeClientsForReads(
+          networkConfig.walletNetworkId as AlgorandNetwork
+        );
+        const ci = lendingPoolReadContract(job.poolId, clients.algod);
+        const globalUserR = await ci.get_global_user(userAddress);
+        if (globalUserR.success) {
+          const globalUser = GlobalUserData(globalUserR.returnValue);
+          globalUserReadOk = true;
+          totalBorrowValue = globalUser.totalBorrowValue.toString();
+        }
+      } catch (error) {
+        console.warn(
+          `[fetchUserBorrowRowsFromChain] get_global_user failed for pool ${job.poolId} on ${job.networkId}:`,
+          error
+        );
+      }
+
+      if (
+        poolNeedsBorrowMarketScan({
+          globalUserReadOk,
+          totalBorrowValue,
+        })
+      ) {
+        poolsToScan.push(job);
+      }
+
+      poolsChecked += 1;
+      onProgress?.({
+        label: `Checking pools ${poolsChecked} of ${poolJobs.length}…`,
+        completed: poolsChecked,
+        total: poolJobs.length,
+      });
+    }
+  );
+
+  const scanKeys = new Set(
+    poolsToScan.map((job) => `${job.networkId}:${job.poolId}`)
+  );
+  const marketJobs: Array<{
+    networkId: NetworkId;
+    poolId: string;
+    marketId: string;
+  }> = [];
+  for (const networkId of getEnabledNetworks()) {
+    if (!isAlgorandCompatibleNetwork(networkId)) continue;
+    for (const token of getAllTokensWithDisplayInfo(networkId)) {
+      if (!token.underlyingContractId || !token.poolId) continue;
+      const poolId = String(token.poolId);
+      if (!scanKeys.has(`${networkId}:${poolId}`)) continue;
+      marketJobs.push({
+        networkId,
+        poolId,
+        marketId: String(token.underlyingContractId),
+      });
+    }
+  }
+
+  if (marketJobs.length === 0) {
+    return [];
+  }
+
+  onProgress?.({
+    label: `Reading borrow markets 0 of ${marketJobs.length}…`,
+    completed: 0,
+    total: marketJobs.length,
+  });
+
+  const userData: ChainUserDataRow[] = [];
+  let marketsChecked = 0;
+  await runWithConcurrency(
+    marketJobs,
+    BORROW_CHAIN_SCAN_CONCURRENCY,
+    async (job) => {
+      try {
+        const networkConfig = getNetworkConfig(job.networkId);
+        const clients = await algorandService.initializeClientsForReads(
+          networkConfig.walletNetworkId as AlgorandNetwork
+        );
+        const ci = lendingPoolReadContract(job.poolId, clients.algod);
+        const userDataR = await ci.get_user(userAddress, Number(job.marketId));
+        if (!userDataR.success) return;
+
+        const ud = UserData(userDataR.returnValue);
+        const sb = ud.scaledBorrows ?? 0n;
+        if (sb === 0n) return;
+
+        userData.push({
+          network: job.networkId,
+          marketId: job.marketId,
+          underlyingContractId: job.marketId,
+          appId: job.poolId,
+          poolId: job.poolId,
+          scaledDeposits: (ud.scaledDeposits ?? 0n).toString(),
+          scaledBorrows: sb.toString(),
+          depositIndex: (ud.depositIndex ?? 0n).toString(),
+          borrowIndex: (ud.borrowIndex ?? 0n).toString(),
+        });
+      } catch (error) {
+        console.warn(
+          `[fetchUserBorrowRowsFromChain] get_user failed for market ${job.marketId} on ${job.networkId}:`,
+          error
+        );
+      } finally {
+        marketsChecked += 1;
+        onProgress?.({
+          label: `Reading borrow markets ${marketsChecked} of ${marketJobs.length}…`,
+          completed: marketsChecked,
+          total: marketJobs.length,
+        });
+      }
+    }
+  );
+
+  return userData;
 };
 
 /**

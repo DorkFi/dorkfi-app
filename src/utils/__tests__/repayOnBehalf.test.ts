@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   beneficiaryAddressFromRoute,
   capRepayOnBehalfAmount,
+  defaultRepayOnBehalfAmount,
   normalizeBeneficiaryAddress,
   repayOnBehalfPath,
+  syncDefaultRepayAmounts,
 } from "@/utils/repayOnBehalf";
 
 const VALID =
@@ -72,5 +74,58 @@ describe("capRepayOnBehalfAmount", () => {
         walletBalance: null,
       })
     ).toBe(4);
+  });
+});
+
+describe("defaultRepayOnBehalfAmount", () => {
+  it("uses debt when the wallet can cover it", () => {
+    expect(defaultRepayOnBehalfAmount(10, 12)).toBe(10);
+  });
+
+  it("uses the wallet balance when it is below debt", () => {
+    expect(defaultRepayOnBehalfAmount(10, 3.5)).toBe(3.5);
+  });
+});
+
+describe("syncDefaultRepayAmounts", () => {
+  const borrows = [
+    { key: "a", debt: 10 },
+    { key: "b", debt: 4 },
+  ];
+
+  it("caps unedited inputs to the loaded wallet balance", () => {
+    expect(
+      syncDefaultRepayAmounts({
+        borrows,
+        amounts: { a: "10", b: "4" },
+        walletBalances: { a: 2, b: 9 },
+        editedKeys: new Set(),
+        walletConnected: true,
+      })
+    ).toEqual({ a: "2", b: "4" });
+  });
+
+  it("leaves edited inputs unchanged", () => {
+    expect(
+      syncDefaultRepayAmounts({
+        borrows,
+        amounts: { a: "7", b: "4" },
+        walletBalances: { a: 2, b: 1 },
+        editedKeys: new Set(["a"]),
+        walletConnected: true,
+      })
+    ).toEqual({ a: "7", b: "1" });
+  });
+
+  it("keeps debt as the default while a connected wallet balance is still loading", () => {
+    expect(
+      syncDefaultRepayAmounts({
+        borrows,
+        amounts: { a: "10", b: "4" },
+        walletBalances: {},
+        editedKeys: new Set(),
+        walletConnected: true,
+      })
+    ).toEqual({ a: "10", b: "4" });
   });
 });
