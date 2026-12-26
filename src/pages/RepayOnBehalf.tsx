@@ -17,6 +17,7 @@ import { useNumberI18n } from "@/contexts/LocaleSettingsContext";
 import {
   getAlgorandNetworkFromNetworkId,
   getAllTokensWithDisplayInfo,
+  getFolksAdaptersForPhase,
   isAlgorandCompatibleNetwork,
   resolveTokenConfigFromDisplayToken,
   tokenStandardUsesNativeWalletBalance,
@@ -26,6 +27,7 @@ import {
 import {
   fetchMarketInfo,
   fetchUserBorrowRowsFromChain,
+  fetchUserPositionSnapshotFromChain,
   repayOnBehalf,
 } from "@/services/lendingService";
 import algorandService, { AlgorandNetwork } from "@/services/algorandService";
@@ -37,16 +39,37 @@ import {
 } from "@/utils/walletBalanceRpc";
 import { spendableAlgoHumanFromAccount } from "@/utils/algorandWalletBalance";
 import { getExplorerTransactionUrl } from "@/utils/explorerLinks";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { usdPerTokenFromPortfolioMarketRow } from "@/utils/assetDecimals";
 import { runWithConcurrency } from "@/utils/runWithConcurrency";
+import { estimateFolksDepositMintedFAssetAmount } from "@/services/folksDepositAdapter";
 import {
+  applyRepaidBorrowRefresh,
   beneficiaryAddressFromRoute,
   capRepayOnBehalfAmount,
   networkLabel,
   normalizeBeneficiaryAddress,
+  pickRepayOnBehalfAdapterId,
+  readRecentBeneficiaryAddresses,
+  rememberBeneficiaryAddress,
+  repayOnBehalfAddressSuggestions,
+  repayOnBehalfDebtInPayUnits,
+  repayOnBehalfFolksRoutes,
   repayOnBehalfPath,
   syncDefaultRepayAmounts,
+  type RepayOnBehalfFolksRoute,
 } from "@/utils/repayOnBehalf";
+import { shortenAddress } from "@/utils/addressUtils";
+import {
+  borrowMarketKey,
+  uniqueBorrowUserRows,
+} from "@/utils/repayOnBehalfChainScan";
 
 type BorrowRow = {
   key: string;
@@ -60,10 +83,11 @@ type BorrowRow = {
   debt: number;
   priceUsd: number;
   logoPath?: string;
+  folksRoutes: RepayOnBehalfFolksRoute[];
 };
 
 function borrowKey(networkId: string, poolId: string, marketId: string): string {
-  return `${networkId}:${poolId}:${marketId}`;
+  return borrowMarketKey(networkId, poolId, marketId);
 }
 
 type UserDataLike = {
@@ -123,7 +147,96 @@ async function loadBeneficiaryUserRows(
     total: 0,
   });
   const chainRows = await fetchUserBorrowRowsFromChain(address, onProgress);
-  return chainRows.filter(hasScaledBorrows);
+  return uniqueBorrowUserRows(chainRows.filter(hasScaledBorrows));
+}
+
+async function buildBorrowRow(row: UserDataLike): Promise<BorrowRow | null> {
+  const networkId = row.network as NetworkId;
+  if (!isAlgorandCompatibleNetwork(networkId)) return null;
+
+  const poolId = String(row.poolId ?? row.appId ?? "");
+  const marketId = String(row.marketId ?? row.underlyingContractId ?? "");
+  if (!poolId || !marketId) return null;
+
+  const tokens = getAllTokensWithDisplayInfo(networkId);
+  const token =
+    tokens.find(
+      (t) =>
+        String(t.underlyingContractId ?? "") === marketId &&
+        String(t.poolId ?? "") === poolId
+    ) ?? tokens.find((t) => String(t.underlyingContractId ?? "") === marketId);
+  if (!token) return null;
+
+  const tokenConfig = resolveTokenConfigFromDisplayToken(networkId, token);
+  if (!tokenConfig) return null;
+
+  const decimals = tokenConfig.decimals || token.decimals || 6;
+  const marketInfo = await fetchMarketInfo(
+    poolId,
+    marketId,
+    networkId,
+    "contract"
+  );
+  const debt = debtFromScaledBorrows(
+    row.scaledBorrows,
+    row.borrowIndex ?? marketInfo?.borrowIndex,
+    decimals
+  );
+  if (!(debt > 0)) return null;
+
+  return {
+    key: borrowKey(networkId, poolId, marketId),
+    networkId,
+    poolId,
+    marketId,
+    symbol: token.symbol,
+    decimals,
+    tokenStandard: tokenConfig.tokenStandard,
+    assetId: tokenConfig.assetId || token.underlyingAssetId,
+    debt,
+    priceUsd: marketInfo
+      ? usdPerTokenFromPortfolioMarketRow(marketInfo, decimals, {
+          displaySymbol: token.symbol,
+        })
+      : 0,
+    logoPath: token.logoPath,
+    folksRoutes: repayOnBehalfFolksRoutes(
+      getFolksAdaptersForPhase(tokenConfig, "repay")
+    ),
+  };
+}
+
+function selectedFolksRoute(
+  borrow: BorrowRow,
+  adapterId: string | undefined
+): RepayOnBehalfFolksRoute | null {
+  if (borrow.folksRoutes.length === 0) return null;
+  return (
+    borrow.folksRoutes.find((route) => route.adapterId === adapterId) ??
+    borrow.folksRoutes[0]
+  );
+}
+
+function payAssetLabel(
+  borrow: BorrowRow,
+  route: RepayOnBehalfFolksRoute | null
+): string {
+  return route?.label ?? borrow.symbol;
+}
+
+function borrowDebtInPayUnits(
+  borrow: BorrowRow,
+  route: RepayOnBehalfFolksRoute | null,
+  mintRatios: Record<string, bigint>
+): number {
+  return repayOnBehalfDebtInPayUnits({
+    debt: borrow.debt,
+    basis: route?.basis ?? "direct",
+    mintedFAssetPerOneUnderlying: route
+      ? mintRatios[route.poolName] ?? null
+      : null,
+    decimals: borrow.decimals,
+  });
 }
 
 async function loadBeneficiaryBorrows(
@@ -152,56 +265,10 @@ async function loadBeneficiaryBorrows(
   let completed = 0;
   await runWithConcurrency(rows, 4, async (row) => {
     try {
-      const networkId = row.network as NetworkId;
-      if (!isAlgorandCompatibleNetwork(networkId)) return;
-
-      const poolId = String(row.poolId ?? row.appId ?? "");
-      const marketId = String(row.marketId ?? row.underlyingContractId ?? "");
-      if (!poolId || !marketId) return;
-
-      const tokens = getAllTokensWithDisplayInfo(networkId);
-      const token =
-        tokens.find(
-          (t) =>
-            String(t.underlyingContractId ?? "") === marketId &&
-            String(t.poolId ?? "") === poolId
-        ) ?? tokens.find((t) => String(t.underlyingContractId ?? "") === marketId);
-      if (!token) return;
-
-      const tokenConfig = resolveTokenConfigFromDisplayToken(networkId, token);
-      if (!tokenConfig) return;
-
-      const decimals = tokenConfig.decimals || token.decimals || 6;
-      const marketInfo = await fetchMarketInfo(
-        poolId,
-        marketId,
-        networkId,
-        "contract"
-      );
-      const debt = debtFromScaledBorrows(
-        row.scaledBorrows,
-        row.borrowIndex ?? marketInfo?.borrowIndex,
-        decimals
-      );
-      if (!(debt > 0)) return;
-
-      borrows.push({
-        key: borrowKey(networkId, poolId, marketId),
-        networkId,
-        poolId,
-        marketId,
-        symbol: token.symbol,
-        decimals,
-        tokenStandard: tokenConfig.tokenStandard,
-        assetId: tokenConfig.assetId || token.underlyingAssetId,
-        debt,
-        priceUsd: marketInfo
-          ? usdPerTokenFromPortfolioMarketRow(marketInfo, decimals, {
-              displaySymbol: token.symbol,
-            })
-          : 0,
-        logoPath: token.logoPath,
-      });
+      const next = await buildBorrowRow(row);
+      if (!next) return;
+      if (borrows.some((existing) => existing.key === next.key)) return;
+      borrows.push(next);
     } finally {
       completed += 1;
       onProgress?.({
@@ -215,9 +282,27 @@ async function loadBeneficiaryBorrows(
   return borrows.sort((a, b) => b.debt * b.priceUsd - a.debt * a.priceUsd);
 }
 
+async function refreshRepaidBorrowRow(
+  address: string,
+  borrow: BorrowRow
+): Promise<BorrowRow | null> {
+  const snap = await fetchUserPositionSnapshotFromChain(
+    address,
+    borrow.networkId,
+    borrow.poolId,
+    borrow.marketId
+  );
+  if (!snap.userRow) {
+    throw new Error("Failed to refresh repaid market");
+  }
+  if (!hasScaledBorrows(snap.userRow)) return null;
+  return buildBorrowRow(snap.userRow);
+}
+
 async function fetchPayerWalletBalance(
   payerAddress: string,
-  borrow: BorrowRow
+  borrow: BorrowRow,
+  route?: RepayOnBehalfFolksRoute | null
 ): Promise<number> {
   const algorandNetwork = getAlgorandNetworkFromNetworkId(borrow.networkId);
   if (!algorandNetwork) return 0;
@@ -225,6 +310,29 @@ async function fetchPayerWalletBalance(
   const clients = await algorandService.initializeClientsForReads(
     algorandNetwork as AlgorandNetwork
   );
+
+  if (route) {
+    const rawAssetId =
+      route.basis === "market_token" ? route.fAssetId : route.underlyingAssetId;
+    const underlyingIsNative =
+      route.basis === "underlying" &&
+      (rawAssetId === "" || rawAssetId === "-" || rawAssetId === "0");
+    if (underlyingIsNative) {
+      const accountInfo = await getCachedAccountInformation(
+        clients.algod,
+        payerAddress
+      );
+      return spendableAlgoHumanFromAccount(accountInfo);
+    }
+    const assetId = Number(rawAssetId);
+    if (!Number.isFinite(assetId) || assetId <= 0) return 0;
+    const atomic = await getCachedAsaHoldingAtomic(
+      clients.algod,
+      payerAddress,
+      assetId
+    );
+    return Number(atomic) / 10 ** borrow.decimals;
+  }
 
   if (tokenStandardUsesNativeWalletBalance(borrow.tokenStandard)) {
     const accountInfo = await getCachedAccountInformation(
@@ -263,8 +371,12 @@ const RepayOnBehalfPage = () => {
   const { toast } = useToast();
   const { formatNumber, formatCurrency } = useNumberI18n();
   const { currentNetwork } = useNetwork();
-  const { activeAccount, activeWallet, signTransactions } =
-    useDorkFiWalletAdapter();
+  const {
+    activeAccount,
+    activeWallet,
+    activeWalletAccounts,
+    signTransactions,
+  } = useDorkFiWalletAdapter();
 
   const queryAddress = searchParams.get("address");
   const beneficiary = beneficiaryAddressFromRoute({
@@ -276,6 +388,11 @@ const RepayOnBehalfPage = () => {
     routeAddress || queryAddress || ""
   );
   const [addressError, setAddressError] = useState<string | null>(null);
+  const [recentAddresses, setRecentAddresses] = useState<string[]>(() =>
+    readRecentBeneficiaryAddresses()
+  );
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const suggestionBlurTimer = useRef<number | null>(null);
   const [borrows, setBorrows] = useState<BorrowRow[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadProgress, setLoadProgress] = useState<LoadProgress | null>(null);
@@ -283,14 +400,31 @@ const RepayOnBehalfPage = () => {
   const loadGeneration = useRef(0);
   const editedAmountKeys = useRef(new Set<string>());
   const payerAddressRef = useRef<string | undefined>(undefined);
+  const borrowsRef = useRef(borrows);
+  borrowsRef.current = borrows;
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [walletBalances, setWalletBalances] = useState<Record<string, number>>(
     {}
   );
+  const [routeBalances, setRouteBalances] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const [selectedAdapterIds, setSelectedAdapterIds] = useState<
+    Record<string, string>
+  >({});
+  const [mintRatios, setMintRatios] = useState<Record<string, bigint>>({});
   const [repayingKey, setRepayingKey] = useState<string | null>(null);
+  const selectedAdapterIdsRef = useRef(selectedAdapterIds);
+  selectedAdapterIdsRef.current = selectedAdapterIds;
+  const mintRatiosRef = useRef(mintRatios);
+  mintRatiosRef.current = mintRatios;
 
   useEffect(() => {
-    setAddressInput(routeAddress || queryAddress || "");
+    if (routeAddress || queryAddress) {
+      setAddressInput(routeAddress || queryAddress || "");
+      return;
+    }
+    setAddressInput((current) => current || readRecentBeneficiaryAddresses()[0] || "");
   }, [routeAddress, queryAddress]);
 
   useEffect(() => {
@@ -323,6 +457,8 @@ const RepayOnBehalfPage = () => {
       if (loadGeneration.current !== generation) return;
       editedAmountKeys.current = new Set();
       setBorrows(next);
+      setSelectedAdapterIds({});
+      setRouteBalances({});
       setAmounts(
         Object.fromEntries(next.map((row) => [row.key, String(row.debt)]))
       );
@@ -348,59 +484,231 @@ const RepayOnBehalfPage = () => {
       setIsLoading(false);
       return;
     }
+    setRecentAddresses(rememberBeneficiaryAddress(beneficiary));
     void loadBorrows(beneficiary);
   }, [beneficiary, loadBorrows]);
 
+  const borrowKeys = borrows.map((borrow) => borrow.key).join("|");
+  const selectedAdapterSignature = borrows
+    .map((borrow) => `${borrow.key}:${selectedAdapterIds[borrow.key] ?? ""}`)
+    .join("|");
+
+  useEffect(() => {
+    const currentBorrows = borrowsRef.current;
+    const pools = [
+      ...new Set(
+        currentBorrows.flatMap((borrow) =>
+          borrow.folksRoutes
+            .filter((route) => route.basis === "underlying")
+            .map((route) => route.poolName)
+        )
+      ),
+    ];
+    if (pools.length === 0) {
+      setMintRatios({});
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const next: Record<string, bigint> = {};
+      await runWithConcurrency(pools, 3, async (poolName) => {
+        try {
+          const algorandNetwork = getAlgorandNetworkFromNetworkId(
+            "algorand-mainnet"
+          );
+          if (!algorandNetwork) return;
+          const clients = await algorandService.initializeClientsForReads(
+            algorandNetwork as AlgorandNetwork
+          );
+          const borrow = currentBorrows.find((row) =>
+            row.folksRoutes.some((route) => route.poolName === poolName)
+          );
+          const decimals = borrow?.decimals ?? 6;
+          const { mintedFAsset } = await estimateFolksDepositMintedFAssetAmount({
+            poolName,
+            underlyingAmount: 10n ** BigInt(decimals),
+            algod: clients.algod,
+          });
+          next[poolName] = mintedFAsset;
+        } catch (error) {
+          console.warn("[RepayOnBehalf] Folks mint ratio failed", poolName, error);
+        }
+      });
+      if (!cancelled) setMintRatios(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [borrowKeys]);
+
   useEffect(() => {
     const payer = activeAccount?.address;
-    if (!payer || borrows.length === 0) {
+    const currentBorrows = borrowsRef.current;
+    if (!payer || currentBorrows.length === 0) {
       setWalletBalances({});
+      setRouteBalances({});
       return;
     }
 
     let cancelled = false;
     void (async () => {
-      const next: Record<string, number> = {};
-      await runWithConcurrency(borrows, 4, async (borrow) => {
-        try {
-          next[borrow.key] = await fetchPayerWalletBalance(payer, borrow);
-        } catch {
-          next[borrow.key] = 0;
+      const nextBalances: Record<string, number> = {};
+      const nextRouteBalances: Record<string, Record<string, number>> = {};
+      const nextAdapters: Record<string, string> = {
+        ...selectedAdapterIdsRef.current,
+      };
+      await runWithConcurrency(currentBorrows, 4, async (borrow) => {
+        if (borrow.folksRoutes.length === 0) {
+          try {
+            nextBalances[borrow.key] = await fetchPayerWalletBalance(
+              payer,
+              borrow
+            );
+          } catch {
+            nextBalances[borrow.key] = 0;
+          }
+          return;
         }
+        const byAdapter: Record<string, number> = {};
+        await runWithConcurrency(borrow.folksRoutes, 2, async (route) => {
+          try {
+            byAdapter[route.adapterId] = await fetchPayerWalletBalance(
+              payer,
+              borrow,
+              route
+            );
+          } catch {
+            byAdapter[route.adapterId] = 0;
+          }
+        });
+        nextRouteBalances[borrow.key] = byAdapter;
+        const picked =
+          nextAdapters[borrow.key] &&
+          borrow.folksRoutes.some(
+            (route) => route.adapterId === nextAdapters[borrow.key]
+          )
+            ? nextAdapters[borrow.key]
+            : pickRepayOnBehalfAdapterId(borrow.folksRoutes, byAdapter);
+        if (picked) nextAdapters[borrow.key] = picked;
+        nextBalances[borrow.key] = picked ? byAdapter[picked] ?? 0 : 0;
       });
-      if (!cancelled) setWalletBalances(next);
+      if (cancelled) return;
+      setRouteBalances(nextRouteBalances);
+      setSelectedAdapterIds(nextAdapters);
+      setWalletBalances(nextBalances);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [activeAccount?.address, borrows]);
+  }, [activeAccount?.address, borrowKeys]);
+
+  useEffect(() => {
+    const currentBorrows = borrowsRef.current;
+    if (currentBorrows.length === 0) return;
+    setWalletBalances((prev) => {
+      const next = { ...prev };
+      for (const borrow of currentBorrows) {
+        const adapterId = selectedAdapterIds[borrow.key];
+        const byAdapter = routeBalances[borrow.key];
+        if (adapterId && byAdapter && adapterId in byAdapter) {
+          next[borrow.key] = byAdapter[adapterId];
+        }
+      }
+      return next;
+    });
+  }, [selectedAdapterSignature, routeBalances, selectedAdapterIds]);
 
   useEffect(() => {
     if (borrows.length === 0) return;
     setAmounts((prev) =>
       syncDefaultRepayAmounts({
-        borrows,
+        borrows: borrows.map((borrow) => ({
+          key: borrow.key,
+          debt: borrowDebtInPayUnits(
+            borrow,
+            selectedFolksRoute(borrow, selectedAdapterIds[borrow.key]),
+            mintRatios
+          ),
+        })),
         amounts: prev,
         walletBalances,
         editedKeys: editedAmountKeys.current,
         walletConnected: Boolean(activeAccount?.address),
       })
     );
-  }, [activeAccount?.address, borrows, walletBalances]);
+  }, [
+    activeAccount?.address,
+    borrows,
+    walletBalances,
+    selectedAdapterIds,
+    mintRatios,
+  ]);
 
-  const lookupAddress = () => {
-    const normalized = normalizeBeneficiaryAddress(addressInput);
+  const walletSuggestionAccounts = useMemo(() => {
+    const accounts: Array<{ address?: string | null; name?: string | null }> = [];
+    if (activeAccount?.address) {
+      accounts.push({
+        address: activeAccount.address,
+        name: activeAccount.name || "Connected wallet",
+      });
+    }
+    for (const account of activeWalletAccounts ?? []) {
+      accounts.push({
+        address: account.address,
+        name: account.name,
+      });
+    }
+    return accounts;
+  }, [activeAccount?.address, activeAccount?.name, activeWalletAccounts]);
+
+  const addressSuggestions = useMemo(
+    () =>
+      repayOnBehalfAddressSuggestions({
+        query: normalizeBeneficiaryAddress(addressInput) ? "" : addressInput,
+        walletAccounts: walletSuggestionAccounts,
+        recentAddresses,
+      }),
+    [addressInput, recentAddresses, walletSuggestionAccounts]
+  );
+
+  const loadAddress = (value: string) => {
+    const normalized = normalizeBeneficiaryAddress(value);
     if (!normalized) {
       setAddressError("Enter a valid Algorand or Voi address.");
       return;
     }
     setAddressError(null);
+    setSuggestionsOpen(false);
+    setAddressInput(normalized);
+    setRecentAddresses(rememberBeneficiaryAddress(normalized));
     if (normalized === beneficiary) {
       void loadBorrows(normalized);
       return;
     }
     navigate(repayOnBehalfPath(normalized));
+  };
+
+  const lookupAddress = () => {
+    loadAddress(addressInput);
+  };
+
+  const openSuggestions = () => {
+    if (suggestionBlurTimer.current != null) {
+      window.clearTimeout(suggestionBlurTimer.current);
+      suggestionBlurTimer.current = null;
+    }
+    setSuggestionsOpen(true);
+  };
+
+  const closeSuggestionsSoon = () => {
+    if (suggestionBlurTimer.current != null) {
+      window.clearTimeout(suggestionBlurTimer.current);
+    }
+    suggestionBlurTimer.current = window.setTimeout(() => {
+      setSuggestionsOpen(false);
+      suggestionBlurTimer.current = null;
+    }, 120);
   };
 
   const handleRepay = async (borrow: BorrowRow) => {
@@ -414,11 +722,15 @@ const RepayOnBehalfPage = () => {
       return;
     }
 
+    const route = selectedFolksRoute(
+      borrow,
+      selectedAdapterIds[borrow.key]
+    );
     const requested = Number.parseFloat(amounts[borrow.key] ?? "");
     const walletBalance = walletBalances[borrow.key] ?? null;
     const amount = capRepayOnBehalfAmount({
       requested,
-      debt: borrow.debt,
+      debt: borrowDebtInPayUnits(borrow, route, mintRatios),
       walletBalance,
     });
 
@@ -440,7 +752,8 @@ const RepayOnBehalfPage = () => {
         amount.toString(),
         activeAccount.address,
         beneficiary,
-        borrow.networkId
+        borrow.networkId,
+        route ? { repayAdapterId: route.adapterId } : undefined
       );
 
       if (!result.success || !("txns" in result)) {
@@ -485,7 +798,61 @@ const RepayOnBehalfPage = () => {
         ),
       });
 
-      await loadBorrows(beneficiary);
+      const payer = activeAccount.address;
+      invalidateWalletBalanceRpc(payer);
+      try {
+        const nextRow = await refreshRepaidBorrowRow(beneficiary, borrow);
+        setBorrows((prev) =>
+          applyRepaidBorrowRefresh(prev, borrow.key, nextRow)
+        );
+        editedAmountKeys.current.delete(borrow.key);
+        if (nextRow) {
+          const nextRoute = selectedFolksRoute(
+            nextRow,
+            selectedAdapterIds[borrow.key]
+          );
+          let nextBalance = 0;
+          try {
+            nextBalance = await fetchPayerWalletBalance(
+              payer,
+              nextRow,
+              nextRoute
+            );
+          } catch {
+            nextBalance = 0;
+          }
+          setWalletBalances((prev) => ({
+            ...prev,
+            [nextRow.key]: nextBalance,
+          }));
+          if (nextRoute) {
+            setRouteBalances((prev) => ({
+              ...prev,
+              [nextRow.key]: {
+                ...(prev[nextRow.key] ?? {}),
+                [nextRoute.adapterId]: nextBalance,
+              },
+            }));
+          }
+        } else {
+          setWalletBalances((prev) => {
+            const next = { ...prev };
+            delete next[borrow.key];
+            return next;
+          });
+          setAmounts((prev) => {
+            const next = { ...prev };
+            delete next[borrow.key];
+            return next;
+          });
+        }
+      } catch (refreshError) {
+        console.warn(
+          "[RepayOnBehalf] repaid market refresh failed",
+          refreshError
+        );
+        await loadBorrows(beneficiary);
+      }
     } catch (error) {
       toast({
         title: "Repay failed",
@@ -540,19 +907,57 @@ const RepayOnBehalfPage = () => {
             <div className="space-y-2">
               <Label htmlFor="beneficiary-address">Beneficiary address</Label>
               <div className="flex flex-col sm:flex-row gap-2">
-                <Input
-                  id="beneficiary-address"
-                  value={addressInput}
-                  onChange={(e) => {
-                    setAddressInput(e.target.value);
-                    setAddressError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") lookupAddress();
-                  }}
-                  placeholder="Algorand or Voi address"
-                  className="font-mono"
-                />
+                <div className="relative flex-1">
+                  <Input
+                    id="beneficiary-address"
+                    value={addressInput}
+                    onChange={(e) => {
+                      setAddressInput(e.target.value);
+                      setAddressError(null);
+                      setSuggestionsOpen(true);
+                    }}
+                    onFocus={openSuggestions}
+                    onClick={openSuggestions}
+                    onBlur={closeSuggestionsSoon}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") lookupAddress();
+                      if (e.key === "Escape") setSuggestionsOpen(false);
+                    }}
+                    placeholder="Algorand or Voi address"
+                    className="font-mono"
+                    autoComplete="off"
+                    role="combobox"
+                    aria-expanded={suggestionsOpen}
+                    aria-controls="beneficiary-address-suggestions"
+                    aria-autocomplete="list"
+                  />
+                  {suggestionsOpen && addressSuggestions.length > 0 && (
+                    <ul
+                      id="beneficiary-address-suggestions"
+                      role="listbox"
+                      className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-md border border-border bg-background py-1 shadow-md"
+                    >
+                      {addressSuggestions.map((suggestion) => (
+                        <li key={`${suggestion.source}:${suggestion.address}`}>
+                          <button
+                            type="button"
+                            role="option"
+                            className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-muted"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => loadAddress(suggestion.address)}
+                          >
+                            <span className="text-xs text-muted-foreground">
+                              {suggestion.label} · {shortenAddress(suggestion.address)}
+                            </span>
+                            <span className="font-mono text-xs break-all">
+                              {suggestion.address}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
                 <DorkFiButton
                   type="button"
                   variant="primary"
@@ -621,13 +1026,23 @@ const RepayOnBehalfPage = () => {
               ) : (
                 <div className="space-y-4">
                   {borrows.map((borrow) => {
+                    const route = selectedFolksRoute(
+                      borrow,
+                      selectedAdapterIds[borrow.key]
+                    );
                     const walletBalance = walletBalances[borrow.key];
+                    const payDebt = borrowDebtInPayUnits(
+                      borrow,
+                      route,
+                      mintRatios
+                    );
                     const maxAmount = capRepayOnBehalfAmount({
-                      requested: borrow.debt,
-                      debt: borrow.debt,
+                      requested: payDebt,
+                      debt: payDebt,
                       walletBalance:
                         walletBalance == null ? null : walletBalance,
                     });
+                    const paySymbol = payAssetLabel(borrow, route);
                     const networkMismatch =
                       Boolean(payerAddress) &&
                       currentNetwork !== borrow.networkId;
@@ -671,6 +1086,41 @@ const RepayOnBehalfPage = () => {
                           </div>
                         </div>
 
+                        {borrow.folksRoutes.length > 1 && (
+                          <div className="space-y-1">
+                            <Label htmlFor={`pay-with-${borrow.key}`}>
+                              Pay with
+                            </Label>
+                            <Select
+                              value={
+                                selectedAdapterIds[borrow.key] ??
+                                borrow.folksRoutes[0]?.adapterId
+                              }
+                              onValueChange={(value) => {
+                                editedAmountKeys.current.delete(borrow.key);
+                                setSelectedAdapterIds((prev) => ({
+                                  ...prev,
+                                  [borrow.key]: value,
+                                }));
+                              }}
+                            >
+                              <SelectTrigger id={`pay-with-${borrow.key}`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {borrow.folksRoutes.map((folksRoute) => (
+                                  <SelectItem
+                                    key={folksRoute.adapterId}
+                                    value={folksRoute.adapterId}
+                                  >
+                                    {folksRoute.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )}
+
                         {payerAddress && (
                           <p className="text-xs text-muted-foreground">
                             Your wallet:{" "}
@@ -678,7 +1128,7 @@ const RepayOnBehalfPage = () => {
                               ? "Loading…"
                               : `${formatNumber(walletBalance, {
                                   maximumFractionDigits: 6,
-                                })} ${borrow.symbol}`}
+                                })} ${paySymbol}`}
                           </p>
                         )}
 
@@ -700,7 +1150,7 @@ const RepayOnBehalfPage = () => {
                               }));
                             }}
                             inputMode="decimal"
-                            aria-label={`Repay amount for ${borrow.symbol}`}
+                            aria-label={`Repay amount for ${borrow.symbol} in ${paySymbol}`}
                           />
                           <DorkFiButton
                             type="button"
