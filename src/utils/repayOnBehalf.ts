@@ -47,6 +47,45 @@ export function capRepayOnBehalfAmount(opts: {
   return capped;
 }
 
+/** Default repay input: full debt, or the wallet balance when that is smaller. */
+export function defaultRepayOnBehalfAmount(
+  debt: number,
+  walletBalance: number | null
+): number {
+  return capRepayOnBehalfAmount({
+    requested: debt,
+    debt,
+    walletBalance,
+  });
+}
+
+/**
+ * Refresh unedited repay inputs after wallet balances load.
+ * Edited fields stay as the user left them.
+ */
+export function syncDefaultRepayAmounts(opts: {
+  borrows: Array<{ key: string; debt: number }>;
+  amounts: Record<string, string>;
+  walletBalances: Record<string, number>;
+  editedKeys: ReadonlySet<string>;
+  walletConnected: boolean;
+}): Record<string, string> {
+  const next = { ...opts.amounts };
+  for (const borrow of opts.borrows) {
+    if (opts.editedKeys.has(borrow.key)) continue;
+    const hasBalance =
+      opts.walletConnected &&
+      Object.prototype.hasOwnProperty.call(opts.walletBalances, borrow.key);
+    next[borrow.key] = String(
+      defaultRepayOnBehalfAmount(
+        borrow.debt,
+        hasBalance ? opts.walletBalances[borrow.key] : null
+      )
+    );
+  }
+  return next;
+}
+
 export function networkLabel(networkId: string): string {
   if (networkId === "voi-mainnet") return "Voi";
   if (networkId === "algorand-mainnet") return "Algorand";

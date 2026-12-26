@@ -25,7 +25,7 @@ import {
 } from "@/config";
 import {
   fetchMarketInfo,
-  fetchUserDataFromChain,
+  fetchUserBorrowRowsFromChain,
   repayOnBehalf,
 } from "@/services/lendingService";
 import dorkfiAPIService from "@/services/dorkfiAPIService";
@@ -45,6 +45,7 @@ import {
   networkLabel,
   normalizeBeneficiaryAddress,
   repayOnBehalfPath,
+  syncDefaultRepayAmounts,
 } from "@/utils/repayOnBehalf";
 
 type BorrowRow = {
@@ -134,12 +135,12 @@ async function loadBeneficiaryUserRows(
   }
 
   onProgress?.({
-    label: "Reading positions from chain…",
+    label: "Checking pools on chain…",
     completed: 0,
     total: 0,
   });
-  const chain = await fetchUserDataFromChain(address);
-  return (chain?.userData ?? []).filter(hasScaledBorrows);
+  const chainRows = await fetchUserBorrowRowsFromChain(address, onProgress);
+  return chainRows.filter(hasScaledBorrows);
 }
 
 async function loadBeneficiaryBorrows(
@@ -292,6 +293,7 @@ const RepayOnBehalfPage = () => {
   const [loadProgress, setLoadProgress] = useState<LoadProgress | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadGeneration = useRef(0);
+  const editedAmountKeys = useRef(new Set<string>());
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [walletBalances, setWalletBalances] = useState<Record<string, number>>(
     {}
@@ -326,6 +328,7 @@ const RepayOnBehalfPage = () => {
         }
       });
       if (loadGeneration.current !== generation) return;
+      editedAmountKeys.current = new Set();
       setBorrows(next);
       setAmounts(
         Object.fromEntries(next.map((row) => [row.key, String(row.debt)]))
@@ -379,6 +382,19 @@ const RepayOnBehalfPage = () => {
       cancelled = true;
     };
   }, [activeAccount?.address, borrows]);
+
+  useEffect(() => {
+    if (borrows.length === 0) return;
+    setAmounts((prev) =>
+      syncDefaultRepayAmounts({
+        borrows,
+        amounts: prev,
+        walletBalances,
+        editedKeys: editedAmountKeys.current,
+        walletConnected: Boolean(activeAccount?.address),
+      })
+    );
+  }, [activeAccount?.address, borrows, walletBalances]);
 
   const lookupAddress = () => {
     const normalized = normalizeBeneficiaryAddress(addressInput);
@@ -599,7 +615,7 @@ const RepayOnBehalfPage = () => {
                   />
                   {loadProgress && loadProgress.total > 0 && (
                     <p className="text-xs text-muted-foreground">
-                      {loadProgress.completed} / {loadProgress.total} markets
+                      {loadProgress.completed} / {loadProgress.total}
                     </p>
                   )}
                 </div>
@@ -679,24 +695,26 @@ const RepayOnBehalfPage = () => {
                         <div className="flex flex-col sm:flex-row gap-2">
                           <Input
                             value={amounts[borrow.key] ?? ""}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              editedAmountKeys.current.add(borrow.key);
                               setAmounts((prev) => ({
                                 ...prev,
                                 [borrow.key]: e.target.value,
-                              }))
-                            }
+                              }));
+                            }}
                             inputMode="decimal"
                             aria-label={`Repay amount for ${borrow.symbol}`}
                           />
                           <DorkFiButton
                             type="button"
                             variant="secondary"
-                            onClick={() =>
+                            onClick={() => {
+                              editedAmountKeys.current.add(borrow.key);
                               setAmounts((prev) => ({
                                 ...prev,
                                 [borrow.key]: String(maxAmount),
-                              }))
-                            }
+                              }));
+                            }}
                             className="min-w-0"
                           >
                             Max
