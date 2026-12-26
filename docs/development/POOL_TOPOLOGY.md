@@ -51,7 +51,7 @@ Shared WAD sToken: `3333688448`. Oracle / controller / beacon / governance IDs l
 
 - C / E / F pool IDs are in `MARKETS_TABLE_EXCLUDED_POOL_IDS`.
 - Exception: **WAD** borrow rows on those pools still appear on Markets / Portfolio.
-- `LP_TMPOOL2_*` rows are intended for the **Pools** surface (`features.enablePools: true`; `enablePoolDepositWithdraw: false` today).
+- `LP_TMPOOL2_*` rows are intended for the **Pools** surface (`features.enablePools: true`; `enablePoolDepositWithdraw: false` today). The Pools tab and `/pools` are Algorand-only and stay hidden on Voi.
 - **G** is a normal Markets pool (not excluded) once enabled — single USDC ASA market (`contractId` `3210682240`).
 
 ### Pool A — Prime (`3333688282`)

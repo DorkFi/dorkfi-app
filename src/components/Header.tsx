@@ -6,7 +6,7 @@ import WalletNetworkButton from "@/components/WalletNetworkButton";
 import { WalletNetworkUnsupportedBanner } from "@/components/WalletNetworkUnsupportedBanner";
 import { LocaleNumberSettings } from "@/components/LocaleNumberSettings";
 import { useNetwork } from "@/contexts/NetworkContext";
-import { getGasStationSymbols, isFeatureEnabled } from "@/config";
+import { getGasStationSymbols, isFeatureEnabled, isPoolsPageAvailable } from "@/config";
 import { useWallet } from "@txnlab/use-wallet-react";
 import { useDorkFiSession } from "@/hooks/useDorkFiSession";
 
@@ -30,10 +30,13 @@ const Header = ({ activeTab, onTabChange }: HeaderProps = {}) => {
   // Determine activeTab from location if not provided
   const gasStationEnabled = isFeatureEnabled("enableGasStation");
   const liquidationsEnabled = isFeatureEnabled("enableLiquidations");
+  const analyticsEnabled = isFeatureEnabled("enableAnalytics");
+  const governanceEnabled = isFeatureEnabled("enableGovernance");
+  const poolsEnabled = isPoolsPageAvailable(currentNetwork);
 
   const currentActiveTab = activeTab || (() => {
-    if (location.pathname === "/pools") return "pools";
-    if (location.pathname === "/analytics") return "analytics";
+    if (poolsEnabled && location.pathname === "/pools") return "pools";
+    if (analyticsEnabled && location.pathname === "/analytics") return "analytics";
     if (
       liquidationsEnabled &&
       location.pathname === "/liquidation-markets"
@@ -43,7 +46,7 @@ const Header = ({ activeTab, onTabChange }: HeaderProps = {}) => {
     if (gasStationEnabled && location.pathname === "/gas-station") {
       return "gas-station";
     }
-    if (location.pathname === "/governance") return "governance";
+    if (governanceEnabled && location.pathname === "/governance") return "governance";
     if (location.pathname === "/portfolio" || location.pathname.startsWith("/portfolio/")) return "portfolio";
     if (location.pathname === "/repay-on-behalf" || location.pathname.startsWith("/repay-on-behalf/")) return "repay-on-behalf";
     if (location.pathname === "/market") return "markets";
@@ -60,11 +63,11 @@ const Header = ({ activeTab, onTabChange }: HeaderProps = {}) => {
       navigate("/liquidation-markets");
     } else if (gasStationEnabled && value === "gas-station") {
       navigate("/gas-station");
-    } else if (value === "analytics") {
+    } else if (analyticsEnabled && value === "analytics") {
       navigate("/analytics");
-    } else if (value === "governance") {
+    } else if (governanceEnabled && value === "governance") {
       navigate("/governance");
-    } else if (value === "pools") {
+    } else if (poolsEnabled && value === "pools") {
       navigate("/pools");
     } else if (value === "portfolio") {
       navigate("/portfolio");
@@ -87,7 +90,7 @@ const Header = ({ activeTab, onTabChange }: HeaderProps = {}) => {
   // Sync activeTab with current route
   useEffect(() => {
     if (onTabChange) {
-      if (location.pathname === "/analytics") {
+      if (analyticsEnabled && location.pathname === "/analytics") {
         onTabChange("analytics");
       } else if (
         liquidationsEnabled &&
@@ -96,9 +99,9 @@ const Header = ({ activeTab, onTabChange }: HeaderProps = {}) => {
         onTabChange("liquidations");
       } else if (gasStationEnabled && location.pathname === "/gas-station") {
         onTabChange("gas-station");
-      } else if (location.pathname === "/governance") {
+      } else if (governanceEnabled && location.pathname === "/governance") {
         onTabChange("governance");
-      } else if (location.pathname === "/pools") {
+      } else if (poolsEnabled && location.pathname === "/pools") {
         onTabChange("pools");
       } else if (location.pathname === "/portfolio" || location.pathname.startsWith("/portfolio/")) {
         onTabChange("portfolio");
@@ -106,7 +109,7 @@ const Header = ({ activeTab, onTabChange }: HeaderProps = {}) => {
         onTabChange("markets");
       }
     }
-  }, [gasStationEnabled, liquidationsEnabled, location.pathname, onTabChange]);
+  }, [analyticsEnabled, gasStationEnabled, governanceEnabled, liquidationsEnabled, location.pathname, onTabChange, poolsEnabled]);
 
   const hasGasStation =
     gasStationEnabled &&
@@ -118,15 +121,17 @@ const Header = ({ activeTab, onTabChange }: HeaderProps = {}) => {
       ? [{ value: "prefi", label: "PreFi" }]
       : []),
     { value: "markets", label: "Markets" },
-    ...(isFeatureEnabled("enablePools")
+    ...(poolsEnabled
       ? [{ value: "pools", label: "Pools" }]
       : []),
     ...(hasPortfolioSession ? [{ value: "portfolio", label: "Portfolio" }] : []),
     ...(liquidationsEnabled
       ? [{ value: "liquidations", label: "Liquidations" }]
       : []),
-    { value: "analytics", label: "Analytics" },
-    ...(isFeatureEnabled("enableGovernance")
+    ...(analyticsEnabled
+      ? [{ value: "analytics", label: "Analytics" }]
+      : []),
+    ...(governanceEnabled
       ? [{ value: "governance", label: "Governance" }]
       : []),
     //{ value: 'swap', label: 'Swap' },

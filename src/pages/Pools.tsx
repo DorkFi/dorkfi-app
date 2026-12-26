@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Navigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Droplets, RefreshCw } from "lucide-react";
 import { useWallet } from "@txnlab/use-wallet-react";
@@ -31,7 +32,7 @@ import {
 } from "@/hooks/useLiquidityPoolData";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { tinymanNetworkFromNetworkId } from "@/services/tinymanLiquidityService";
-import type { NetworkId } from "@/config";
+import { isPoolsPageAvailable, type NetworkId } from "@/config";
 
 interface PoolsPageProps {
   activeTab: string;
@@ -112,6 +113,10 @@ const PoolsPage = ({ activeTab, onTabChange }: PoolsPageProps) => {
   useEffect(() => {
     setTokenFilter("all");
   }, [currentNetwork]);
+
+  if (!isPoolsPageAvailable(currentNetwork as NetworkId)) {
+    return <Navigate to="/market" replace />;
+  }
 
   return (
     <div className="relative min-h-screen bg-background">

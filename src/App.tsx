@@ -131,17 +131,19 @@ function App() {
                   }
                 />
               )}
-              <Route
-                path="/analytics"
-                element={
-                  <Suspense fallback={<LazyRouteFallback />}>
-                    <Analytics
-                      activeTab={activeTab}
-                      onTabChange={setActiveTab}
-                    />
-                  </Suspense>
-                }
-              />
+              {isFeatureEnabled("enableAnalytics") && (
+                <Route
+                  path="/analytics"
+                  element={
+                    <Suspense fallback={<LazyRouteFallback />}>
+                      <Analytics
+                        activeTab={activeTab}
+                        onTabChange={setActiveTab}
+                      />
+                    </Suspense>
+                  }
+                />
+              )}
               {isFeatureEnabled("enableGovernance") && (
                 <Route
                   path="/governance"
