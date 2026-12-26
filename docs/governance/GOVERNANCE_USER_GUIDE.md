@@ -43,6 +43,8 @@ Governance is the process by which UNIT token holders make decisions about the D
 
 ### 2. Navigate to Governance
 
+The Governance page is hidden unless the app is built with `VITE_ENABLE_GOVERNANCE=true`. See [Analytics and Governance page flags](../development/PAGE_FEATURE_FLAGS.md).
+
 1. Click on **Governance** in the main navigation menu
 2. You'll see the governance dashboard with:
    - Your voting power

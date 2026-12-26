@@ -1031,6 +1031,15 @@ export interface GlobalConfig {
     enablePreFi: boolean;
     enableLiquidations: boolean;
     enableSwap: boolean;
+    /**
+     * Analytics page. Off unless `VITE_ENABLE_ANALYTICS` is `true` or `1`.
+     * UI visibility only; analytics APIs keep their own authorization.
+     */
+    enableAnalytics: boolean;
+    /**
+     * Governance page. Off unless `VITE_ENABLE_GOVERNANCE` is `true` or `1`.
+     * UI visibility only; governance contracts and APIs keep their own authorization.
+     */
     enableGovernance: boolean;
     enableMigration: boolean;
     enableGasStation: boolean;
@@ -3585,7 +3594,8 @@ export const config: GlobalConfig = {
     enablePreFi: false,
     enableLiquidations: false,
     enableSwap: false,
-    enableGovernance: true, // Governance UI enabled
+    enableAnalytics: false, // Analytics UI off unless VITE_ENABLE_ANALYTICS
+    enableGovernance: false, // Governance UI off unless VITE_ENABLE_GOVERNANCE
     enableMigration: true, // Enable asset migration feature
     enableGasStation: false,
     enableNFTBoost: true, // Enable NFT boost for governance voting power
@@ -5185,6 +5195,12 @@ export const isFeatureEnabled = (
   return getConfig().features[feature];
 };
 
+/** Pools UI is Algorand-only. Hidden on Voi even when `enablePools` is on. */
+export const isPoolsPageAvailable = (networkId: NetworkId): boolean => {
+  if (!isFeatureEnabled("enablePools")) return false;
+  return networkId === "algorand-mainnet" || networkId === "algorand-testnet";
+};
+
 /**
  * Network type helper functions
  */
@@ -5299,12 +5315,23 @@ export const getEnvironmentConfig = (): Partial<GlobalConfig> => {
       import.meta.env.VITE_ENABLE_VOI_WAD_REWARDS === "1";
   }
 
+  if (typeof import.meta.env.VITE_ENABLE_ANALYTICS !== "undefined") {
+    envFeatures.enableAnalytics =
+      import.meta.env.VITE_ENABLE_ANALYTICS === "true" ||
+      import.meta.env.VITE_ENABLE_ANALYTICS === "1";
+  }
+
+  if (typeof import.meta.env.VITE_ENABLE_GOVERNANCE !== "undefined") {
+    envFeatures.enableGovernance =
+      import.meta.env.VITE_ENABLE_GOVERNANCE === "true" ||
+      import.meta.env.VITE_ENABLE_GOVERNANCE === "1";
+  }
+
   if (env === "development") {
     return {
       defaultNetwork: "algorand-mainnet",
       features: {
         ...config.features,
-        enableGovernance: true, // Enable governance in development for testing
         enablePrivyOnboarding: true,
         ...envFeatures,
       },
