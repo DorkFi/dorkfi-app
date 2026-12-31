@@ -417,7 +417,7 @@ const MarketsTabletTable = ({
                 />
               );
             })()}
-            <div className="flex flex-col items-start gap-0.5 whitespace-nowrap">
+            <div className="flex flex-col items-start gap-0.5">
               <span className="font-semibold text-sm leading-tight">{market.asset}</span>
               <Badge variant="outline" className="text-xs px-2.5 py-0.5 h-5 flex items-center justify-center whitespace-nowrap min-w-fit">CF {Math.round(market.collateralFactor)}%</Badge>
               <MarketRowStatusBadges market={market} />
@@ -751,7 +751,7 @@ const MarketsTabletTable = ({
                           />
                         );
                       })()}
-                      <div className="flex flex-col items-start gap-0.5 whitespace-nowrap">
+                      <div className="flex flex-col items-start gap-0.5">
                         <span className="font-semibold text-sm leading-tight">{mainMarket.asset}</span>
                         <Badge variant="outline" className="text-xs px-2 py-0.5 h-4 flex items-center justify-center">CF {Math.round(mainMarket.collateralFactor)}%</Badge>
                         <MarketRowStatusBadges market={mainMarket} />

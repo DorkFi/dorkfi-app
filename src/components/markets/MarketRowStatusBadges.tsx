@@ -63,7 +63,7 @@ export function MarketRowStatusBadges({
   return (
     <div
       className={cn(
-        "flex w-max max-w-full flex-wrap items-center justify-center gap-1",
+        "flex w-full max-w-full flex-col items-center gap-1",
         className
       )}
     >

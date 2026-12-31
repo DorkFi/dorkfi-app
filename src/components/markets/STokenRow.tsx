@@ -89,7 +89,7 @@ const STokenRow = ({
       onClick={() => onRowClick(market)}
       onMouseEnter={() => onRowMouseEnter?.(market)}
     >
-      <TableCell className="text-center">
+      <TableCell className="px-2 text-center">
         <div className="flex items-center justify-center gap-3">
           <MarketRowTokenIcon
             market={market}
@@ -98,17 +98,17 @@ const STokenRow = ({
               return poolId ? getMarketLabel(currentNetwork, poolId) : null;
             })()}
           />
-          <div className="flex flex-col items-center justify-center gap-1 text-center whitespace-nowrap">
+          <div className="flex flex-col items-center justify-center gap-1 text-center">
             <div className="font-extrabold text-lg leading-tight">{market.asset}</div>
             <Badge variant="outline" className="text-xs px-2.5 py-0.5 h-5 mt-1 text-muted-foreground flex items-center justify-center whitespace-nowrap min-w-fit">CF {Math.round(market.collateralFactor)}%</Badge>
             <MarketRowStatusBadges market={market} className="justify-center" />
           </div>
         </div>
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="px-2 text-center">
         <span className="text-muted-foreground text-sm">&nbsp;</span>
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="px-2 text-center">
         {market.isLoading ? (
           <LoadingCell />
         ) : market.error ? (
@@ -135,10 +135,10 @@ const STokenRow = ({
           </Badge>
         )}
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="px-2 text-center">
         <span className="text-muted-foreground text-sm">&nbsp;</span>
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="px-2 text-center">
         {market.isLoading ? (
           <LoadingCell />
         ) : market.error ? (
@@ -154,7 +154,7 @@ const STokenRow = ({
           </div>
         )}
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="px-2 text-center">
         {market.isLoading ? (
           <LoadingCell />
         ) : market.error ? (
@@ -175,7 +175,7 @@ const STokenRow = ({
           </div>
         )}
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="px-2 text-center">
         <MarketsTableActions
           asset={market.asset}
           poolId={market.marketInfo?.poolId}

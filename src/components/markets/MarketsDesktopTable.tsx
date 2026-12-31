@@ -386,7 +386,7 @@ const MarketsDesktopTable = ({
   };
 
   const renderSupplyApyCell = (market: OnDemandMarketData) => (
-    <TableCell className="text-center">
+    <TableCell className="px-2 text-center">
       {market.isSToken ? (
         <span>&nbsp;</span>
       ) : market.isLoading &&
@@ -424,7 +424,7 @@ const MarketsDesktopTable = ({
     market: OnDemandMarketData,
     marketIndex?: number
   ) => (
-    <TableCell className="text-center">
+    <TableCell className="px-2 text-center">
       {market.isLoading &&
       market.intrinsicBorrowApyPercent == null &&
       !market.borrowApyCalculation ? (
@@ -455,7 +455,7 @@ const MarketsDesktopTable = ({
   );
 
   const renderTotalSupplyCell = (market: OnDemandMarketData) => (
-    <TableCell className="text-center">
+    <TableCell className="px-2 text-center">
       {market.isSToken ? (
         <span>&nbsp;</span>
       ) : market.isLoading ? (
@@ -479,7 +479,7 @@ const MarketsDesktopTable = ({
   );
 
   const renderTotalBorrowCell = (market: OnDemandMarketData) => (
-    <TableCell className="text-center">
+    <TableCell className="px-2 text-center">
       {market.isLoading ? (
         <LoadingCell />
       ) : market.error ? (
@@ -501,7 +501,7 @@ const MarketsDesktopTable = ({
   );
 
   const renderUtilizationCell = (market: OnDemandMarketData) => (
-    <TableCell className="text-center">
+    <TableCell className="px-2 text-center">
       {market.isLoading ? (
         <LoadingCell />
       ) : market.error ? (
@@ -565,7 +565,7 @@ const MarketsDesktopTable = ({
         onClick={() => onRowClick(market)}
         onMouseEnter={() => onRowMouseEnter?.(market)}
       >
-        <TableCell className="text-left align-top">
+        <TableCell className="px-2 text-left align-top">
           <div className="flex items-center gap-3 w-full justify-between">
             <div className="flex items-center gap-3">
               {isNested && <div className="w-6" />}
@@ -619,7 +619,7 @@ const MarketsDesktopTable = ({
         {renderTotalSupplyCell(market)}
         {renderTotalBorrowCell(market)}
         {renderUtilizationCell(market)}
-        <TableCell className="text-center">
+        <TableCell className="px-2 text-center">
           {(() => {
             // Get token to access originalSymbol if market override exists
             const tokens = getAllTokensWithDisplayInfo(currentNetwork);
@@ -785,7 +785,7 @@ const MarketsDesktopTable = ({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="text-center">
+              <TableHead className="px-2 text-center">
                 <div className="flex items-center justify-center gap-1">
                   Asset
                   <Tooltip>
@@ -800,7 +800,7 @@ const MarketsDesktopTable = ({
                   </Tooltip>
                 </div>
               </TableHead>
-              <TableHead className="text-center">
+              <TableHead className="px-2 text-center">
                 <div className="flex items-center justify-center gap-1">
                   Supply APY
                   <Tooltip>
@@ -815,7 +815,7 @@ const MarketsDesktopTable = ({
                   </Tooltip>
                 </div>
               </TableHead>
-              <TableHead className="text-center">
+              <TableHead className="px-2 text-center">
                 <div className="flex items-center justify-center gap-1">
                   Borrow APY
                   <Tooltip>
@@ -830,7 +830,7 @@ const MarketsDesktopTable = ({
                   </Tooltip>
                 </div>
               </TableHead>
-              <TableHead className="text-center">
+              <TableHead className="px-2 text-center">
                 <div className="flex items-center justify-center gap-1">
                   Total Supply
                   <Tooltip>
@@ -845,7 +845,7 @@ const MarketsDesktopTable = ({
                   </Tooltip>
                 </div>
               </TableHead>
-              <TableHead className="text-center">
+              <TableHead className="px-2 text-center">
                 <div className="flex items-center justify-center gap-1">
                   Total Borrow
                   <Tooltip>
@@ -860,7 +860,7 @@ const MarketsDesktopTable = ({
                   </Tooltip>
                 </div>
               </TableHead>
-              <TableHead className="text-center">
+              <TableHead className="px-2 text-center">
                 <div className="flex items-center justify-center gap-1">
                   Utilization
                   <Tooltip>
@@ -875,7 +875,7 @@ const MarketsDesktopTable = ({
                   </Tooltip>
                 </div>
               </TableHead>
-              <TableHead className="text-center">
+              <TableHead className="px-2 text-center">
                 <div className="flex items-center justify-center gap-1">
                   Actions
                   <Tooltip>
@@ -925,7 +925,7 @@ const MarketsDesktopTable = ({
                     }`}
                     onMouseEnter={() => onRowMouseEnter?.(mainMarket)}
                 >
-                  <TableCell className="text-left align-top">
+                  <TableCell className="px-2 text-left align-top">
                       <div className="flex items-center gap-3 w-full justify-between">
                         <div className="flex items-center gap-3">
                           {/* Asset icon: pool letter when collapsed; Folks badge always when set */}
@@ -1022,7 +1022,7 @@ const MarketsDesktopTable = ({
                   {renderTotalSupplyCell(mainMarket)}
                   {renderTotalBorrowCell(mainMarket)}
                   {renderUtilizationCell(mainMarket)}
-                  <TableCell className="text-center">
+                  <TableCell className="px-2 text-center">
                     {(() => {
                       // Get token to access originalSymbol if market override exists
                       const tokens = getAllTokensWithDisplayInfo(currentNetwork);
