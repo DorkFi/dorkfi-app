@@ -28,7 +28,7 @@ describe("scheduleTransactionMetadataUpdate", () => {
       expect(fetchMock).toHaveBeenCalled();
     });
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
-      "https://dorkfi-api.nautilus.sh/transaction-metadata/ABC123"
+      "https://dorkfi.algorand.api.nautilus.sh/transaction-metadata/ABC123"
     );
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
       "network=algorand-mainnet"

@@ -8,7 +8,7 @@ import {
 } from "../dorkfiApiMerge";
 
 describe("dorkfiApiMerge", () => {
-  it("keeps Algorand Express rows and Voi facade rows", () => {
+  it("keeps Algorand facade rows and Voi facade rows", () => {
     const merged = mergeListResponse(
       {
         success: true,
@@ -28,28 +28,30 @@ describe("dorkfiApiMerge", () => {
     ]);
   });
 
-  it("merges a dual-network user from Express Algorand plus Voi facade", () => {
+  it("does not invent Voi rows from the Algorand origin", () => {
+    const merged = mergeListResponse(
+      {
+        success: true,
+        data: [{ network: "algorand-mainnet", marketId: 2 }],
+      },
+      null
+    );
+    expect(merged.data).toEqual([{ network: "algorand-mainnet", marketId: 2 }]);
+  });
+
+  it("merges a dual-network user from Algorand facade plus Voi facade", () => {
     const merged = mergeUserResponse(
       {
         success: true,
         data: {
           user: {
             userAddress: "ABC",
-            networks: ["voi-mainnet", "algorand-mainnet"],
+            networks: ["algorand-mainnet"],
           },
-          avatar: "https://express.example/a.png",
-          userData: [
-            { network: "voi-mainnet", marketId: 1 },
-            { network: "algorand-mainnet", marketId: 2 },
-          ],
-          globalUserData: [
-            { network: "voi-mainnet", appId: 1 },
-            { network: "algorand-mainnet", appId: 2 },
-          ],
-          health: [
-            { network: "voi-mainnet", appId: 1 },
-            { network: "algorand-mainnet", appId: 2 },
-          ],
+          avatar: "https://algorand.example/a.png",
+          userData: [{ network: "algorand-mainnet", marketId: 2 }],
+          globalUserData: [{ network: "algorand-mainnet", appId: 2 }],
+          health: [{ network: "algorand-mainnet", appId: 2 }],
         },
       },
       {
@@ -65,44 +67,41 @@ describe("dorkfiApiMerge", () => {
     );
 
     expect(merged.success).toBe(true);
-    expect(merged.data?.avatar).toBe("https://express.example/a.png");
+    expect(merged.data?.avatar).toBe("https://algorand.example/a.png");
     expect(merged.data?.userData).toEqual([
       { network: "algorand-mainnet", marketId: 2 },
       { network: "voi-mainnet", marketId: 9 },
     ]);
     expect((merged.data?.user as { networks: string[] }).networks).toEqual([
-      "voi-mainnet",
       "algorand-mainnet",
+      "voi-mainnet",
     ]);
   });
 
-  it("falls back to Express when the Voi user payload is missing", () => {
+  it("keeps Algorand user rows when the Voi user payload is missing", () => {
     const merged = mergeUserResponse(
       {
         success: true,
         data: {
-          user: { networks: ["voi-mainnet"] },
-          userData: [{ network: "voi-mainnet", marketId: 1 }],
+          user: { networks: ["algorand-mainnet"] },
+          userData: [{ network: "algorand-mainnet", marketId: 2 }],
         },
       },
       { success: false, error: "User not found" }
     );
     expect(merged.success).toBe(true);
     expect(merged.data?.userData).toEqual([
-      { network: "voi-mainnet", marketId: 1 },
+      { network: "algorand-mainnet", marketId: 2 },
     ]);
   });
 
-  it("sums Algorand Express TVL with Voi facade TVL", () => {
+  it("sums Algorand facade TVL with Voi facade TVL", () => {
     const merged = mergeNetworkTotalsResponse(
       {
         success: true,
         data: {
-          totalTVL: 100,
-          networks: [
-            { network: "voi-mainnet", tvl: 80 },
-            { network: "algorand-mainnet", tvl: 20 },
-          ],
+          totalTVL: 20,
+          networks: [{ network: "algorand-mainnet", tvl: 20 }],
         },
       },
       {

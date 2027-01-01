@@ -57,7 +57,7 @@ describe("mergePortfolioMarketRows", () => {
     decimals: 8,
   } as const;
 
-  it("keeps oracle-refined row when Phase A bulk has USD but no oracle", () => {
+  it("keeps API oracle USD when a later bulk row has snapshot price only", () => {
     const phaseB = {
       ...baseKey,
       price: "1000000",
@@ -66,7 +66,7 @@ describe("mergePortfolioMarketRows", () => {
     const phaseA = {
       ...baseKey,
       price: "800000",
-      // no oracleUsdPerToken — bulk decode only
+      // no oracleUsdPerToken — snapshot price only
     } as MarketInfo;
 
     const merged = mergePortfolioMarketRows([phaseB], [phaseA]) as MarketInfo[];
@@ -74,7 +74,7 @@ describe("mergePortfolioMarketRows", () => {
     expect(merged[0].oracleUsdPerToken).toBe(95_000);
   });
 
-  it("accepts Phase B oracle over a prior bulk-only row", () => {
+  it("accepts a later row that carries API oracle USD", () => {
     const phaseA = {
       ...baseKey,
       price: "800000",

@@ -1,6 +1,6 @@
 # Algorand Profile Picture (PFP) — Backend Avatar Endpoint
 
-Handoff spec for the **Express DorkFi API** (`dorkfi-api.nautilus.sh`). The DorkFi web app now lets
+Handoff spec for the **Algorand DorkFi API** (`dorkfi.algorand.api.nautilus.sh`). The DorkFi web app now lets
 users set a bridged **Dork NFT** as their profile picture on **Algorand mainnet without an enVoi
 (`.voi`) name**. The client is fully implemented; this document describes the one backend capability
 still required for the choice to **persist across devices**.

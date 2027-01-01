@@ -1,7 +1,7 @@
 /**
- * Fast Portfolio market hydrate: bulk API Phase A (no oracle) → paint,
- * then background Phase B oracle refine. Mirrors Markets `useOnDemandMarketData`
- * so Value (USD) / APY appear in ~1 RTT instead of N×(GET+oracle).
+ * Fast Portfolio market hydrate: bulk `/market-data` Phase A → paint.
+ * Pause and oracle USD come from the facade overlay. Mirrors Markets
+ * `useOnDemandMarketData` so Value (USD) / APY appear in ~1 RTT.
  */
 
 import {
@@ -10,12 +10,11 @@ import {
   type NetworkId,
 } from "@/config";
 import {
-  applyOnchainPauseToMarketInfo,
-  applyOnchainPauseToMarketInfos,
   buildMarketInfoFromRawMarketData,
   fetchBulkApiMarketDataMap,
   fetchMarketsByKeys,
   marketDataLookupKey,
+  usableApiOracleUsdPerToken,
   type MarketData,
   type MarketInfo,
   type UserPositionMarketKey,
@@ -40,8 +39,8 @@ function hasOracleUsd(row: unknown): boolean {
 
 /**
  * Merge market rows by network|pool|market key.
- * Prefer oracle-refined rows over Phase A bulk (applyOracle: false) so a
- * user-data refresh cannot clobber Phase B prices with cheaper bulk USD.
+ * Prefer rows that already carry API oracle USD so a bulk refresh cannot
+ * clobber overlay prices with a snapshot that lacks `oracleUsdPerToken`.
  */
 export function mergePortfolioMarketRows(
   prev: unknown[],
@@ -191,7 +190,8 @@ export type PortfolioBulkHydrateResult = {
 };
 
 /**
- * Phase A: one bulk GET + CPU build (no oracle RPC) → MarketInfo[] ready to paint.
+ * Phase A: one bulk GET + CPU build → MarketInfo[] ready to paint.
+ * The sync builder attaches facade pause and oracle USD when present.
  */
 export async function hydratePortfolioNetworkMarketsPhaseA(
   networkId: NetworkId
@@ -240,7 +240,9 @@ export async function hydratePortfolioNetworkMarketsPhaseA(
         continue;
       }
       markets.push(marketInfo);
-      refineJobs.push({ networkId, poolId, marketId, raw });
+      if (usableApiOracleUsdPerToken(marketInfo.oracleUsdPerToken) == null) {
+        refineJobs.push({ networkId, poolId, marketId, raw });
+      }
     } catch (error) {
       console.warn(
         `[portfolioMarketHydrate] Phase A build failed ${networkId}/${poolId}/${marketId}`,
@@ -250,17 +252,16 @@ export async function hydratePortfolioNetworkMarketsPhaseA(
     }
   }
 
-  const pausedMarkets = await applyOnchainPauseToMarketInfos(markets);
   return {
-    markets: filterPortfolioVisibleMarketRows(networkId, pausedMarkets),
+    markets: filterPortfolioVisibleMarketRows(networkId, markets),
     refineJobs,
     missingKeys,
   };
 }
 
 /**
- * Phase B: oracle refine in background (capped concurrency). Calls `onMarket`
- * as each market completes so Portfolio can merge without waiting for all.
+ * Phase B: rebuild rows that lacked API oracle USD. Does not simulate the
+ * oracle or overlay chain pause. Calls `onMarket` as each market completes.
  */
 export async function refinePortfolioMarketsPhaseB(
   jobs: PortfolioOracleRefineJob[],
@@ -276,12 +277,10 @@ export async function refinePortfolioMarketsPhaseB(
         job.poolId,
         job.marketId,
         job.networkId,
-        { applyOracle: true }
+        { applyOracle: false }
       );
       if (isCancelled?.() || !builtInfo) return;
-      const marketInfo = await applyOnchainPauseToMarketInfo(builtInfo);
-      if (isCancelled?.()) return;
-      onMarket(marketInfo);
+      onMarket(builtInfo);
     } catch (error) {
       console.warn(
         `[portfolioMarketHydrate] Phase B refine failed ${job.networkId}/${job.poolId}/${job.marketId}`,

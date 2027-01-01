@@ -1,6 +1,7 @@
 /**
- * Merge Express (Algorand + legacy Voi) and dorkfiapi (Voi) payloads.
- * Happy path: Voi rows come from dorkfiapi; Algorand rows come from Express.
+ * Merge Algorand facade and Voi facade payloads.
+ * Happy path: Algorand rows come from the Algorand origin; Voi rows come from the Voi origin.
+ * If the Algorand kill-switch points at Express, non-Voi Express rows are kept.
  */
 
 import {
@@ -34,22 +35,22 @@ export function isAlgorandRow(row: unknown): boolean {
   return network === DORKFI_ALGORAND_NETWORK || network === "";
 }
 
-/** Keep Express rows that are not Voi, then append Voi rows from dorkfiapi. */
+/** Keep Algorand-origin rows that are not Voi, then append Voi facade rows. */
 export function mergeNetworkRows<T>(
-  expressRows: T[] | undefined,
+  algorandRows: T[] | undefined,
   voiRows: T[] | undefined
 ): T[] {
-  const algorand = (expressRows ?? []).filter((row) => !isVoiRow(row));
+  const algorand = (algorandRows ?? []).filter((row) => !isVoiRow(row));
   return [...algorand, ...(voiRows ?? [])];
 }
 
 export function mergeListResponse<T>(
-  express: { success?: boolean; data?: T[]; count?: number } | null,
+  algorand: { success?: boolean; data?: T[]; count?: number } | null,
   voi: { success?: boolean; data?: T[]; count?: number } | null
 ): { success: boolean; count: number; data: T[] } {
-  const data = mergeNetworkRows(express?.data, voi?.data);
+  const data = mergeNetworkRows(algorand?.data, voi?.data);
   return {
-    success: Boolean(express?.success || voi?.success),
+    success: Boolean(algorand?.success || voi?.success),
     count: data.length,
     data,
   };
@@ -74,45 +75,45 @@ function unionNetworks(...lists: unknown[]): string[] {
 }
 
 export function mergeUserPayload(
-  expressData: unknown,
+  algorandData: unknown,
   voiData: unknown
 ): JsonRecord {
-  const express = asRecord(expressData) ?? {};
+  const algorand = asRecord(algorandData) ?? {};
   const voi = asRecord(voiData) ?? {};
-  const expressUser = asRecord(express.user) ?? {};
+  const algorandUser = asRecord(algorand.user) ?? {};
   const voiUser = asRecord(voi.user) ?? {};
 
   const userData = mergeNetworkRows(
-    asArray(express.userData) as JsonRecord[],
+    asArray(algorand.userData) as JsonRecord[],
     asArray(voi.userData) as JsonRecord[]
   );
   const globalUserData = mergeNetworkRows(
-    asArray(express.globalUserData) as JsonRecord[],
+    asArray(algorand.globalUserData) as JsonRecord[],
     asArray(voi.globalUserData) as JsonRecord[]
   );
   const health = mergeNetworkRows(
-    asArray(express.health) as JsonRecord[],
+    asArray(algorand.health) as JsonRecord[],
     asArray(voi.health) as JsonRecord[]
   );
 
   const networks = unionNetworks(
-    expressUser.networks,
+    algorandUser.networks,
     voiUser.networks,
     userData.map((row) => row.network),
     globalUserData.map((row) => row.network)
   );
 
   return {
-    ...express,
+    ...algorand,
     ...voi,
     user: {
-      ...expressUser,
+      ...algorandUser,
       ...voiUser,
       userAddress:
-        voiUser.userAddress ?? expressUser.userAddress ?? express.userAddress,
+        voiUser.userAddress ?? algorandUser.userAddress ?? algorand.userAddress,
       networks,
     },
-    avatar: firstNonNullString(express.avatar, voi.avatar),
+    avatar: firstNonNullString(algorand.avatar, voi.avatar),
     health,
     globalUserData,
     userData,
@@ -120,24 +121,24 @@ export function mergeUserPayload(
 }
 
 export function mergeUserResponse(
-  express: { success?: boolean; data?: unknown; error?: string } | null,
+  algorand: { success?: boolean; data?: unknown; error?: string } | null,
   voi: { success?: boolean; data?: unknown; error?: string } | null
 ): { success: boolean; data?: JsonRecord; error?: string } {
-  const expressOk = Boolean(express?.success && express.data);
+  const algorandOk = Boolean(algorand?.success && algorand.data);
   const voiOk = Boolean(voi?.success && voi.data);
 
-  if (expressOk && voiOk) {
-    return { success: true, data: mergeUserPayload(express?.data, voi?.data) };
+  if (algorandOk && voiOk) {
+    return { success: true, data: mergeUserPayload(algorand?.data, voi?.data) };
   }
-  if (expressOk) {
-    return { success: true, data: asRecord(express?.data) ?? undefined };
+  if (algorandOk) {
+    return { success: true, data: asRecord(algorand?.data) ?? undefined };
   }
   if (voiOk) {
     return { success: true, data: asRecord(voi?.data) ?? undefined };
   }
   return {
     success: false,
-    error: voi?.error || express?.error || "User not found",
+    error: voi?.error || algorand?.error || "User not found",
   };
 }
 
@@ -161,37 +162,34 @@ function numericField(row: JsonRecord | null, key: string): number {
 }
 
 export function mergeNetworkTotalsResponse(
-  expressBody: unknown,
+  algorandBody: unknown,
   voiBody: unknown,
   totalKey: string,
   sliceKey: string
 ): JsonRecord {
-  const express = asRecord(expressBody) ?? {};
+  const algorand = asRecord(algorandBody) ?? {};
   const voi = asRecord(voiBody) ?? {};
-  const expressData = asRecord(express.data) ?? {};
+  const algorandData = asRecord(algorand.data) ?? {};
   const voiData = asRecord(voi.data) ?? {};
 
   const algorandSlice =
-    networkSlice(expressData, DORKFI_ALGORAND_NETWORK) ??
+    networkSlice(algorandData, DORKFI_ALGORAND_NETWORK) ??
     ({ network: DORKFI_ALGORAND_NETWORK, [sliceKey]: 0 } as JsonRecord);
   const voiSlice =
     networkSlice(voiData, DORKFI_VOI_NETWORK) ??
-    networkSlice(expressData, DORKFI_VOI_NETWORK) ??
     ({ network: DORKFI_VOI_NETWORK, [sliceKey]: 0 } as JsonRecord);
 
   const voiTotal =
-    numericField(voiSlice, sliceKey) ||
-    numericField(voiData, totalKey) ||
-    numericField(networkSlice(expressData, DORKFI_VOI_NETWORK), sliceKey);
+    numericField(voiSlice, sliceKey) || numericField(voiData, totalKey);
   const algorandTotal =
     numericField(algorandSlice, sliceKey) ||
-    (numericField(expressData, totalKey) -
-      numericField(networkSlice(expressData, DORKFI_VOI_NETWORK), sliceKey));
+    (numericField(algorandData, totalKey) -
+      numericField(networkSlice(algorandData, DORKFI_VOI_NETWORK), sliceKey));
 
   return {
-    success: Boolean(express.success || voi.success),
+    success: Boolean(algorand.success || voi.success),
     data: {
-      ...expressData,
+      ...algorandData,
       ...voiData,
       [totalKey]: algorandTotal + voiTotal,
       networks: [
@@ -202,7 +200,7 @@ export function mergeNetworkTotalsResponse(
           [sliceKey]: algorandTotal,
         },
       ],
-      timestamp: voiData.timestamp ?? expressData.timestamp ?? Date.now(),
+      timestamp: voiData.timestamp ?? algorandData.timestamp ?? Date.now(),
     },
   };
 }
@@ -223,13 +221,13 @@ function pointValue(point: JsonRecord, keys: string[]): number {
 
 /** Merge two growth series by UTC date, summing the chosen value keys. */
 export function mergeGrowthResponse(
-  expressBody: unknown,
+  algorandBody: unknown,
   voiBody: unknown,
   valueKeys: string[]
 ): JsonRecord {
-  const express = asRecord(expressBody) ?? {};
+  const algorand = asRecord(algorandBody) ?? {};
   const voi = asRecord(voiBody) ?? {};
-  const expressData = asRecord(express.data) ?? {};
+  const algorandData = asRecord(algorand.data) ?? {};
   const voiData = asRecord(voi.data) ?? {};
 
   const byDate = new Map<
@@ -261,7 +259,7 @@ export function mergeGrowthResponse(
     }
   };
 
-  ingest(expressData.dataPoints, DORKFI_ALGORAND_NETWORK);
+  ingest(algorandData.dataPoints, DORKFI_ALGORAND_NETWORK);
   ingest(voiData.dataPoints, DORKFI_VOI_NETWORK);
 
   const dataPoints = [...byDate.entries()]
@@ -286,38 +284,38 @@ export function mergeGrowthResponse(
     });
 
   return {
-    success: Boolean(express.success || voi.success),
+    success: Boolean(algorand.success || voi.success),
     data: {
-      ...expressData,
+      ...algorandData,
       ...voiData,
       dataPoints,
-      timestamp: voiData.timestamp ?? expressData.timestamp ?? Date.now(),
+      timestamp: voiData.timestamp ?? algorandData.timestamp ?? Date.now(),
     },
   };
 }
 
 export function mergeActivityResponse(
-  expressBody: unknown,
+  algorandBody: unknown,
   voiBody: unknown,
   listKey: string
 ): JsonRecord {
-  const express = asRecord(expressBody) ?? {};
+  const algorand = asRecord(algorandBody) ?? {};
   const voi = asRecord(voiBody) ?? {};
-  const expressData = asRecord(express.data) ?? {};
+  const algorandData = asRecord(algorand.data) ?? {};
   const voiData = asRecord(voi.data) ?? {};
   const rows = [
-    ...asArray(expressData[listKey]),
+    ...asArray(algorandData[listKey]),
     ...asArray(voiData[listKey]),
   ];
   return {
-    success: Boolean(express.success || voi.success),
+    success: Boolean(algorand.success || voi.success),
     count: rows.length,
     data: {
-      ...expressData,
+      ...algorandData,
       ...voiData,
       [listKey]: rows,
       summary: {
-        ...(asRecord(expressData.summary) ?? {}),
+        ...(asRecord(algorandData.summary) ?? {}),
         ...(asRecord(voiData.summary) ?? {}),
       },
     },
@@ -325,17 +323,17 @@ export function mergeActivityResponse(
 }
 
 export function mergeAvatarResponse(
-  expressBody: unknown,
+  algorandBody: unknown,
   voiBody: unknown
 ): JsonRecord {
-  const express = asRecord(expressBody) ?? {};
+  const algorand = asRecord(algorandBody) ?? {};
   const voi = asRecord(voiBody) ?? {};
-  const expressAvatar = asRecord(express.data)?.avatar;
+  const algorandAvatar = asRecord(algorand.data)?.avatar;
   const voiAvatar = asRecord(voi.data)?.avatar;
   return {
-    success: Boolean(express.success || voi.success),
+    success: Boolean(algorand.success || voi.success),
     data: {
-      avatar: firstNonNullString(expressAvatar, voiAvatar),
+      avatar: firstNonNullString(algorandAvatar, voiAvatar),
     },
   };
 }

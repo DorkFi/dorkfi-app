@@ -1,5 +1,4 @@
-import { useLocation } from "react-router-dom";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import SwapHeroSection from "@/components/SwapHeroSection";
@@ -8,6 +7,8 @@ import { isFeatureEnabled } from "@/config";
 import { cn } from "@/lib/utils";
 import { LazyRouteFallback } from "@/components/LazySuspenseFallback";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { useNetwork } from "@/contexts/NetworkContext";
+import { prefetchMarketsPage } from "@/utils/prefetchMarketsPage";
 
 const MarketsTable = lazy(() => import("@/components/MarketsTable"));
 const Dashboard = lazy(() => import("@/components/Dashboard"));
@@ -41,16 +42,13 @@ const Index = ({ activeTab, onTabChange }: IndexProps) => {
   const [selectedPrice, setSelectedPrice] = useState<number | undefined>(
     undefined
   );
-  const location = useLocation();
   const isMobile = useIsMobile();
   const isMarketsTab = activeTab === "markets";
+  const { currentNetwork } = useNetwork();
 
-  console.log(
-    "Index render - activeTab:",
-    activeTab,
-    "location:",
-    location.pathname
-  );
+  useEffect(() => {
+    prefetchMarketsPage();
+  }, [currentNetwork]);
 
   const handleTokenChange = (
     fromToken: Token | null,
@@ -65,7 +63,6 @@ const Index = ({ activeTab, onTabChange }: IndexProps) => {
   };
 
   const renderTabContent = () => {
-    console.log("Rendering content for tab:", activeTab);
     switch (activeTab) {
       case "dashboard":
         return (

@@ -70,6 +70,7 @@ Indexed guides for repeatable processes:
 
 Indexed implementation references (pages, services, cross-network behavior):
 - [Pool & market topology](development/POOL_TOPOLOGY.md): A–F / A–B pool map from config, Markets vs Pools, planned markets
+- [Market page loading](development/MARKET_PAGE_LOADING.md): Voi and Algorand Markets hydrate (bulk API, first paint, pause overlay, gap-fill)
 - [Analytics and Governance page flags](development/PAGE_FEATURE_FLAGS.md): hide those pages by default; enable each with `VITE_ENABLE_ANALYTICS` or `VITE_ENABLE_GOVERNANCE`
 - [Gas Station](development/GAS_STATION.md): minting flow, `GasStationService`, ARC200/ASA/network tokens on Voi and Algorand
 - [xChain Accounts integration plan](XCHAIN_ACCOUNTS_INTEGRATION_PLAN.md): EVM/xChain wallet integration planning for Voi and Algorand (phases, preconditions, QA)
@@ -169,18 +170,19 @@ Recorded checks for withdraw modal (desktop and mobile), supplied/borrowed actio
 ### For Developers
 1. **Technical Details**: Review [PreFi documentation](prefi/index.md) and [APY Estimation Strategy](prefi/APY_ESTIMATION.md) for calculation methods
 2. **Pool topology**: See [Pool & market topology](development/POOL_TOPOLOGY.md) for live A–F / A–B markets and planned expansions
-3. **Version Control**: Check [Version Management](VERSION_MANAGEMENT.md) for development setup
-4. **Forks & PRs**: See [Workflows](workflows/index.md) for fork and pull-request steps with GitHub CLI
-5. **Feature deep-dives**: See [Development documentation](development/index.md) for architecture guides (e.g. Gas Station)
-6. **Token Standards**: Review [ARC200 Exchange Extension](ARC200_EXCHANGE.md) for token exchange specifications
-7. **Claim Setup**: Follow [Claim setup (workflow)](workflows/SETUP_NEW_CLAIM.md) to configure reward claims
-8. **Transaction Updates**: Review [Transaction Metadata Integration](TRANSACTION_METADATA.md) for real-time state updates
-9. **Governance**: Read the [Governance User Guide](governance/GOVERNANCE_USER_GUIDE.md) (see [Governance documentation](governance/index.md)); to add a category, use [Adding a governance proposal category](workflows/ADD_PROPOSAL_CATEGORY_TO_GOVERNANCE.md)
-10. **Achievements**: See [Achievements guide](achievements/ACHIEVEMENTS.md) (see [Achievements documentation](achievements/index.md)) for JSON data, catalog families, and portfolio UI
-11. **Health Factor**: See [Health Factor Calculation](HEALTH_FACTOR_CALCULATION.md) for position safety math
-12. **Asset Decimals & Withdraw Value**: See [Asset Decimals and Display](ASSET_DECIMALS_AND_DISPLAY.md) for balance/amount formatting and withdraw modal USD consistency
-13. **Withdraw flow QA**: See [Portfolio Withdraw Flow – Verification](PORTFOLIO_WITHDRAW_FLOW_VERIFICATION.md) for the recorded verification pass
-14. **Codebase**: Explore the React/TypeScript frontend implementation
+3. **Market page loading**: See [Market page loading](development/MARKET_PAGE_LOADING.md) for how Voi and Algorand Markets rows hydrate
+4. **Version Control**: Check [Version Management](VERSION_MANAGEMENT.md) for development setup
+5. **Forks & PRs**: See [Workflows](workflows/index.md) for fork and pull-request steps with GitHub CLI
+6. **Feature deep-dives**: See [Development documentation](development/index.md) for architecture guides (e.g. Gas Station)
+7. **Token Standards**: Review [ARC200 Exchange Extension](ARC200_EXCHANGE.md) for token exchange specifications
+8. **Claim Setup**: Follow [Claim setup (workflow)](workflows/SETUP_NEW_CLAIM.md) to configure reward claims
+9. **Transaction Updates**: Review [Transaction Metadata Integration](TRANSACTION_METADATA.md) for real-time state updates
+10. **Governance**: Read the [Governance User Guide](governance/GOVERNANCE_USER_GUIDE.md) (see [Governance documentation](governance/index.md)); to add a category, use [Adding a governance proposal category](workflows/ADD_PROPOSAL_CATEGORY_TO_GOVERNANCE.md)
+11. **Achievements**: See [Achievements guide](achievements/ACHIEVEMENTS.md) (see [Achievements documentation](achievements/index.md)) for JSON data, catalog families, and portfolio UI
+12. **Health Factor**: See [Health Factor Calculation](HEALTH_FACTOR_CALCULATION.md) for position safety math
+13. **Asset Decimals & Withdraw Value**: See [Asset Decimals and Display](ASSET_DECIMALS_AND_DISPLAY.md) for balance/amount formatting and withdraw modal USD consistency
+14. **Withdraw flow QA**: See [Portfolio Withdraw Flow – Verification](PORTFOLIO_WITHDRAW_FLOW_VERIFICATION.md) for the recorded verification pass
+15. **Codebase**: Explore the React/TypeScript frontend implementation
 
 ## Key Features
 

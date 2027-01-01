@@ -10,6 +10,8 @@ Living reference for DorkFi lending **pools** (labeled A, B, C, …) and the mar
 
 When this doc and config disagree, **trust the config** and update this file.
 
+Markets tab hydrate (bulk API, first paint, pause overlay) is documented in [Market page loading](MARKET_PAGE_LOADING.md).
+
 Enabled live networks today: `algorand-mainnet`, `voi-mainnet` (`config.enabledNetworks`).
 
 ---

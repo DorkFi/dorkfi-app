@@ -2,9 +2,9 @@
  * Protocol TVL / borrowed for Analytics.
  *
  * Two price paths:
- * - Fast: bulk `/market-data` prices only (no per-market oracle RPC) — used by
- *   activity charts (withdrawals need USD conversion).
- * - Oracle: Markets-accurate overlay for KPI refine after first paint.
+ * - Fast: bulk `/market-data` snapshot, including facade oracle USD when present.
+ * - Oracle: same bulk overlay for KPI refine after first paint. No client
+ *   oracle simulate loop.
  */
 
 import {
@@ -119,7 +119,6 @@ async function hydrateNetworkMarkets(
   networkId: NetworkId,
   mode: HydrateMode
 ): Promise<MarketInfo[]> {
-  const applyOracle = mode === "oracle";
   const tokens = getAllTokensWithDisplayInfo(networkId);
   let bulkMap: Map<string, MarketData> | null = null;
   try {
@@ -164,7 +163,7 @@ async function hydrateNetworkMarkets(
         job.poolId,
         job.marketId,
         networkId,
-        { applyOracle }
+        { applyOracle: false }
       );
       if (marketInfo) markets.push(marketInfo);
     } catch (error) {
@@ -175,8 +174,8 @@ async function hydrateNetworkMarkets(
     }
   });
 
-  // Gap-fill only for oracle path — fetchMarketsByKeys applies oracle pricing.
-  if (applyOracle && missingKeys.length > 0) {
+  // Gap-fill missing bulk rows from per-market `/market-data` (API overlay).
+  if (mode === "oracle" && missingKeys.length > 0) {
     const gapFilled = await fetchMarketsByKeys(missingKeys, {
       concurrency: HYDRATE_CONCURRENCY,
     });
@@ -257,8 +256,8 @@ export function buildAnalyticsMarketUsdLookup(
 }
 
 /**
- * Fast USD/token lookup from bulk market-data prices (no oracle RPC).
- * Prefer this for activity charts so withdrawals aren't blocked on N oracle calls.
+ * Fast USD/token lookup from bulk `/market-data`, including facade oracle USD.
+ * Prefer this for activity charts so withdrawals aren't blocked on extra RPCs.
  */
 export async function fetchAnalyticsMarketUsdLookup(): Promise<
   Map<string, AnalyticsMarketUsdQuote>
@@ -343,8 +342,8 @@ function totalsFromMarkets(
 }
 
 /**
- * Protocol totals from bulk market-data prices (no oracle RPC).
- * Use for a fast KPI refine before the slower oracle path finishes.
+ * Protocol totals from bulk `/market-data`, including facade oracle USD.
+ * Use for a fast KPI refine before the oracle-mode hydrate finishes.
  */
 export async function fetchBulkBasedProtocolTotals(): Promise<OracleBasedProtocolTotals | null> {
   if (bulkTotalsInFlight) return bulkTotalsInFlight;

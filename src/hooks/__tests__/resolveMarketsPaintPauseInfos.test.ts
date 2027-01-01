@@ -52,16 +52,16 @@ function market(partial: Partial<MarketInfo> & Pick<MarketInfo, "poolId" | "mark
 }
 
 describe("shouldDeferOnchainPauseUntilAfterMarketsPaint", () => {
-  it("defers the chain pause overlay on Voi", () => {
+  it("keeps the API pause bit on Voi first paint", () => {
     expect(shouldDeferOnchainPauseUntilAfterMarketsPaint("voi-mainnet")).toBe(
       true
     );
   });
 
-  it("keeps the chain pause overlay on the Algorand first paint", () => {
+  it("keeps the API pause bit on Algorand first paint", () => {
     expect(
       shouldDeferOnchainPauseUntilAfterMarketsPaint("algorand-mainnet")
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 
@@ -70,7 +70,7 @@ describe("resolveMarketsPaintPauseInfos", () => {
     applyOnchainPauseToMarketInfos.mockReset();
   });
 
-  it("returns Voi snapshot pause flags without waiting on chain", async () => {
+  it("returns Voi API pause flags without waiting on chain", async () => {
     const infos = [
       market({ poolId: "47139778", marketId: "395614", isPaused: false }),
       market({ poolId: "47139781", marketId: "302222", isPaused: true }),
@@ -82,7 +82,7 @@ describe("resolveMarketsPaintPauseInfos", () => {
     expect(painted.map((row) => row.isPaused)).toEqual([false, true]);
   });
 
-  it("awaits the chain pause overlay for Algorand", async () => {
+  it("returns Algorand API pause flags without waiting on chain", async () => {
     const infos = [
       market({
         networkId: "algorand-mainnet",
@@ -90,10 +90,13 @@ describe("resolveMarketsPaintPauseInfos", () => {
         marketId: "3207744109",
         isPaused: false,
       }),
+      market({
+        networkId: "algorand-mainnet",
+        poolId: "3345940978",
+        marketId: "3210682240",
+        isPaused: true,
+      }),
     ];
-    applyOnchainPauseToMarketInfos.mockResolvedValue([
-      { ...infos[0], isPaused: true },
-    ]);
 
     const painted = await resolveMarketsPaintPauseInfos(
       infos,
@@ -101,9 +104,7 @@ describe("resolveMarketsPaintPauseInfos", () => {
       { bypassCache: true }
     );
 
-    expect(applyOnchainPauseToMarketInfos).toHaveBeenCalledWith(infos, {
-      bypassCache: true,
-    });
-    expect(painted[0]?.isPaused).toBe(true);
+    expect(applyOnchainPauseToMarketInfos).not.toHaveBeenCalled();
+    expect(painted.map((row) => row.isPaused)).toEqual([false, true]);
   });
 });

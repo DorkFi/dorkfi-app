@@ -1,7 +1,7 @@
 /**
  * DorkFi API Service
  *
- * Algorand: Express (`VITE_DORKFI_API_URL` or https://dorkfi-api.nautilus.sh)
+ * Algorand: algo-dorkfiapi (`VITE_DORKFI_API_URL` or https://dorkfi.algorand.api.nautilus.sh)
  * Voi: dorkfiapi (`VITE_DORKFI_VOI_API_URL` or https://dorkfi.voi.api.nautilus.sh)
  * Unscoped reads fan out and merge so Portfolio still sees both networks.
  */
@@ -10,7 +10,7 @@ import {
   DORKFI_ALGORAND_NETWORK,
   DORKFI_VOI_NETWORK,
   dorkfiApiBaseUrl,
-  dorkfiExpressApiBaseUrl,
+  dorkfiAlgorandApiBaseUrl,
   dorkfiVoiApiBaseUrl,
 } from "@/services/dorkfiApiUrl";
 import {
@@ -140,8 +140,8 @@ class DorkFiAPIService {
     return dorkfiApiBaseUrl(network);
   }
 
-  private expressUrl(): string {
-    return dorkfiExpressApiBaseUrl();
+  private algorandUrl(): string {
+    return dorkfiAlgorandApiBaseUrl();
   }
 
   private voiUrl(): string {
@@ -163,12 +163,12 @@ class DorkFiAPIService {
   }
 
   private async fetchBoth(path: string, init?: RequestInit) {
-    const [express, voi] = await Promise.allSettled([
-      this.readJson(`${this.expressUrl()}${path}`, init),
+    const [algorand, voi] = await Promise.allSettled([
+      this.readJson(`${this.algorandUrl()}${path}`, init),
       this.readJson(`${this.voiUrl()}${path}`, init),
     ]);
     return {
-      express: express.status === "fulfilled" ? express.value : null,
+      algorand: algorand.status === "fulfilled" ? algorand.value : null,
       voi: voi.status === "fulfilled" ? voi.value : null,
     };
   }
@@ -210,7 +210,7 @@ class DorkFiAPIService {
       const path = this.appendQuery(endpoint, { ...params, network });
       return this.fetchAnalytics(path, network);
     }
-    const expressPath = this.appendQuery(endpoint, {
+    const algorandPath = this.appendQuery(endpoint, {
       ...params,
       network: DORKFI_ALGORAND_NETWORK,
     });
@@ -218,20 +218,20 @@ class DorkFiAPIService {
       ...params,
       network: DORKFI_VOI_NETWORK,
     });
-    const [express, voi] = await Promise.allSettled([
-      this.readJson(`${this.expressUrl()}${expressPath}`),
+    const [algorand, voi] = await Promise.allSettled([
+      this.readJson(`${this.algorandUrl()}${algorandPath}`),
       this.readJson(`${this.voiUrl()}${voiPath}`),
     ]);
-    const expressBody =
-      express.status === "fulfilled" && express.value.ok
-        ? express.value.body
+    const algorandBody =
+      algorand.status === "fulfilled" && algorand.value.ok
+        ? algorand.value.body
         : null;
     const voiBody =
       voi.status === "fulfilled" && voi.value.ok ? voi.value.body : null;
-    if (!expressBody && !voiBody) {
+    if (!algorandBody && !voiBody) {
       throw new Error(`HTTP error! failed to fetch ${endpoint}`);
     }
-    return mergeActivityResponse(expressBody, voiBody, listKey);
+    return mergeActivityResponse(algorandBody, voiBody, listKey);
   }
 
   /**
@@ -240,7 +240,7 @@ class DorkFiAPIService {
    */
   async healthCheck(): Promise<HealthResponse> {
     try {
-      const response = await fetch(`${this.expressUrl()}/`);
+      const response = await fetch(`${this.algorandUrl()}/`);
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -260,7 +260,7 @@ class DorkFiAPIService {
    */
   async detailedHealthCheck(): Promise<DetailedHealthResponse> {
     try {
-      const response = await fetch(`${this.expressUrl()}/health/detailed`);
+      const response = await fetch(`${this.algorandUrl()}/health/detailed`);
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -282,13 +282,13 @@ class DorkFiAPIService {
     ApiListResponse<LendingPoolGlobalState>
   > {
     try {
-      const { express, voi } = await this.fetchBoth("/lending-pool/global-state");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/lending-pool/global-state");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch lending pool global states");
       }
       return mergeListResponse(
-        express?.ok ? express.body : null,
-        voi?.ok ? voi.body : express?.ok ? { success: true, data: (express.body?.data ?? []).filter((row: { network?: string }) => row.network === DORKFI_VOI_NETWORK) } : null
+        algorand?.ok ? algorand.body : null,
+        voi?.ok ? voi.body : null
       );
     } catch (error) {
       console.error("Error fetching all lending pool global states:", error);
@@ -368,22 +368,13 @@ class DorkFiAPIService {
    */
   async getAllMarkets(): Promise<ApiListResponse<Market>> {
     try {
-      const { express, voi } = await this.fetchBoth("/markets");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/markets");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch markets");
       }
       return mergeListResponse(
-        express?.ok ? express.body : null,
-        voi?.ok
-          ? voi.body
-          : express?.ok
-            ? {
-                success: true,
-                data: (express.body?.data ?? []).filter(
-                  (row: { network?: string }) => row.network === DORKFI_VOI_NETWORK
-                ),
-              }
-            : null
+        algorand?.ok ? algorand.body : null,
+        voi?.ok ? voi.body : null
       );
     } catch (error) {
       console.error("Error fetching all markets:", error);
@@ -488,22 +479,13 @@ class DorkFiAPIService {
    */
   async getAllMarketData(): Promise<ApiListResponse<MarketData>> {
     try {
-      const { express, voi } = await this.fetchBoth("/market-data");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/market-data");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch market data");
       }
       return mergeListResponse(
-        express?.ok ? express.body : null,
-        voi?.ok
-          ? voi.body
-          : express?.ok
-            ? {
-                success: true,
-                data: (express.body?.data ?? []).filter(
-                  (row: { network?: string }) => row.network === DORKFI_VOI_NETWORK
-                ),
-              }
-            : null
+        algorand?.ok ? algorand.body : null,
+        voi?.ok ? voi.body : null
       );
     } catch (error) {
       console.error("Error fetching all market data:", error);
@@ -696,7 +678,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<UserHealth>> {
     try {
       const response = await fetch(
-        `${this.expressUrl()}/user-health/user/${encodeURIComponent(userAddress)}`
+        `${this.algorandUrl()}/user-health/user/${encodeURIComponent(userAddress)}`
       );
 
       if (!response.ok) {
@@ -863,22 +845,13 @@ class DorkFiAPIService {
    */
   async getAllUsers(): Promise<ApiListResponse<User>> {
     try {
-      const { express, voi } = await this.fetchBoth("/users");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/users");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch users");
       }
       return mergeListResponse(
-        express?.ok ? express.body : null,
-        voi?.ok
-          ? voi.body
-          : express?.ok
-            ? {
-                success: true,
-                data: (express.body?.data ?? []).filter(
-                  (row: { network?: string }) => row.network === DORKFI_VOI_NETWORK
-                ),
-              }
-            : null
+        algorand?.ok ? algorand.body : null,
+        voi?.ok ? voi.body : null
       );
     } catch (error) {
       console.error("Error fetching all users:", error);
@@ -918,21 +891,21 @@ class DorkFiAPIService {
     try {
       const path = `/users/${encodeURIComponent(userAddress)}`;
       const init = { cache: "no-store" as RequestCache };
-      const { express, voi } = await this.fetchBoth(path, init);
+      const { algorand, voi } = await this.fetchBoth(path, init);
 
-      if (!express && !voi) {
+      if (!algorand && !voi) {
         throw new Error("HTTP error! failed to fetch user");
       }
 
-      const expressBody = express?.body ?? null;
+      const algorandBody = algorand?.body ?? null;
       const voiBody = voi?.body ?? null;
       const merged = mergeUserResponse(
-        express && (express.ok || express.status === 404) ? expressBody : null,
+        algorand && (algorand.ok || algorand.status === 404) ? algorandBody : null,
         voi && (voi.ok || voi.status === 404) ? voiBody : null
       );
 
-      if (!express?.ok && express?.status !== 404 && !voi?.ok) {
-        throw new Error(`HTTP error! status: ${express?.status ?? voi?.status}`);
+      if (!algorand?.ok && algorand?.status !== 404 && !voi?.ok) {
+        throw new Error(`HTTP error! status: ${algorand?.status ?? voi?.status}`);
       }
 
       return merged as ApiResponse<User>;
@@ -1046,17 +1019,17 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<{ avatar: string | null }>> {
     try {
       const path = `/user-profile/${encodeURIComponent(userAddress)}`;
-      const { express, voi } = await this.fetchBoth(path);
-      if (!express?.ok && !voi?.ok) {
-        if (express?.status === 404 || voi?.status === 404) {
-          return (express?.body ?? voi?.body) as ApiResponse<{
+      const { algorand, voi } = await this.fetchBoth(path);
+      if (!algorand?.ok && !voi?.ok) {
+        if (algorand?.status === 404 || voi?.status === 404) {
+          return (algorand?.body ?? voi?.body) as ApiResponse<{
             avatar: string | null;
           }>;
         }
         throw new Error("HTTP error! failed to fetch user avatar");
       }
       return mergeAvatarResponse(
-        express?.ok ? express.body : null,
+        algorand?.ok ? algorand.body : null,
         voi?.ok ? voi.body : null
       ) as ApiResponse<{ avatar: string | null }>;
     } catch (error) {
@@ -1121,12 +1094,12 @@ class DorkFiAPIService {
    */
   async getTVL(): Promise<ApiResponse<{ totalTVL: number }>> {
     try {
-      const { express, voi } = await this.fetchBoth("/analytics/tvl");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/analytics/tvl");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch TVL");
       }
       return mergeNetworkTotalsResponse(
-        express?.ok ? express.body : null,
+        algorand?.ok ? algorand.body : null,
         voi?.ok ? voi.body : null,
         "totalTVL",
         "tvl"
@@ -1181,7 +1154,7 @@ class DorkFiAPIService {
           }>;
         }>;
       }
-      const expressPath = this.appendQuery("/analytics/tvl-growth", {
+      const algorandPath = this.appendQuery("/analytics/tvl-growth", {
         period,
         startTime,
         endTime,
@@ -1193,20 +1166,20 @@ class DorkFiAPIService {
         endTime,
         network: DORKFI_VOI_NETWORK,
       });
-      const [express, voi] = await Promise.allSettled([
-        this.readJson(`${this.expressUrl()}${expressPath}`),
+      const [algorand, voi] = await Promise.allSettled([
+        this.readJson(`${this.algorandUrl()}${algorandPath}`),
         this.readJson(`${this.voiUrl()}${voiPath}`),
       ]);
-      const expressBody =
-        express.status === "fulfilled" && express.value.ok
-          ? express.value.body
+      const algorandBody =
+        algorand.status === "fulfilled" && algorand.value.ok
+          ? algorand.value.body
           : null;
       const voiBody =
         voi.status === "fulfilled" && voi.value.ok ? voi.value.body : null;
-      if (!expressBody && !voiBody) {
+      if (!algorandBody && !voiBody) {
         throw new Error("HTTP error! failed to fetch TVL growth");
       }
-      return mergeGrowthResponse(expressBody, voiBody, [
+      return mergeGrowthResponse(algorandBody, voiBody, [
         "tvl",
         "value",
       ]) as ApiResponse<{
@@ -1231,12 +1204,12 @@ class DorkFiAPIService {
    */
   async getTotalBorrowed(): Promise<ApiResponse<{ totalBorrowed: number }>> {
     try {
-      const { express, voi } = await this.fetchBoth("/analytics/borrowed");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/analytics/borrowed");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch borrowed");
       }
       return mergeNetworkTotalsResponse(
-        express?.ok ? express.body : null,
+        algorand?.ok ? algorand.body : null,
         voi?.ok ? voi.body : null,
         "totalBorrowed",
         "totalBorrowed"
@@ -1255,17 +1228,17 @@ class DorkFiAPIService {
     ApiResponse<{ growth24h?: number; growth7d?: number; growth30d?: number }>
   > {
     try {
-      const { express, voi } = await this.fetchBoth("/analytics/borrowed-growth");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/analytics/borrowed-growth");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch borrowed growth");
       }
       return mergeGrowthResponse(
-        express?.ok
+        algorand?.ok
           ? {
-              ...express.body,
+              ...algorand.body,
               data: {
-                ...(express.body?.data ?? {}),
-                dataPoints: (express.body?.data?.dataPoints ?? []).map(
+                ...(algorand.body?.data ?? {}),
+                dataPoints: (algorand.body?.data?.dataPoints ?? []).map(
                   (point: { networks?: Array<{ network?: string; totalBorrowed?: number }>; timestamp: number; totalBorrowed?: number }) => {
                     const algo = (point.networks ?? []).find(
                       (row) => row.network === DORKFI_ALGORAND_NETWORK
@@ -1300,12 +1273,12 @@ class DorkFiAPIService {
     ApiResponse<{ totalWadCirculation: string }>
   > {
     try {
-      const { express, voi } = await this.fetchBoth("/analytics/wad-circulation");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/analytics/wad-circulation");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch WAD circulation");
       }
       const merged = mergeNetworkTotalsResponse(
-        express?.ok ? express.body : null,
+        algorand?.ok ? algorand.body : null,
         voi?.ok ? voi.body : null,
         "totalWadCirculation",
         "wadCirculation"
@@ -1368,7 +1341,7 @@ class DorkFiAPIService {
           }>;
         }>;
       }
-      const expressPath = this.appendQuery("/analytics/wad-supply-growth", {
+      const algorandPath = this.appendQuery("/analytics/wad-supply-growth", {
         period,
         startTime,
         endTime,
@@ -1380,20 +1353,20 @@ class DorkFiAPIService {
         endTime,
         network: DORKFI_VOI_NETWORK,
       });
-      const [express, voi] = await Promise.allSettled([
-        this.readJson(`${this.expressUrl()}${expressPath}`),
+      const [algorand, voi] = await Promise.allSettled([
+        this.readJson(`${this.algorandUrl()}${algorandPath}`),
         this.readJson(`${this.voiUrl()}${voiPath}`),
       ]);
-      const expressBody =
-        express.status === "fulfilled" && express.value.ok
-          ? express.value.body
+      const algorandBody =
+        algorand.status === "fulfilled" && algorand.value.ok
+          ? algorand.value.body
           : null;
       const voiBody =
         voi.status === "fulfilled" && voi.value.ok ? voi.value.body : null;
-      if (!expressBody && !voiBody) {
+      if (!algorandBody && !voiBody) {
         throw new Error("HTTP error! failed to fetch WAD supply growth");
       }
-      return mergeGrowthResponse(expressBody, voiBody, [
+      return mergeGrowthResponse(algorandBody, voiBody, [
         "supply",
         "value",
       ]) as ApiResponse<{
@@ -1420,12 +1393,12 @@ class DorkFiAPIService {
     ApiResponse<{ totalActiveWallets: number }>
   > {
     try {
-      const { express, voi } = await this.fetchBoth("/analytics/active-wallets");
-      if (!express?.ok && !voi?.ok) {
+      const { algorand, voi } = await this.fetchBoth("/analytics/active-wallets");
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch active wallets");
       }
       return mergeNetworkTotalsResponse(
-        express?.ok ? express.body : null,
+        algorand?.ok ? algorand.body : null,
         voi?.ok ? voi.body : null,
         "totalActiveWallets",
         "activeWallets"
@@ -1444,14 +1417,14 @@ class DorkFiAPIService {
     ApiResponse<{ growth24h?: number; growth7d?: number; growth30d?: number }>
   > {
     try {
-      const { express, voi } = await this.fetchBoth(
+      const { algorand, voi } = await this.fetchBoth(
         "/analytics/active-wallets-growth"
       );
-      if (!express?.ok && !voi?.ok) {
+      if (!algorand?.ok && !voi?.ok) {
         throw new Error("HTTP error! failed to fetch active wallets growth");
       }
       return mergeGrowthResponse(
-        express?.ok ? express.body : null,
+        algorand?.ok ? algorand.body : null,
         voi?.ok ? voi.body : null,
         ["activeWallets", "value", "totalActiveWallets"]
       ) as ApiResponse<{
@@ -1569,26 +1542,26 @@ class DorkFiAPIService {
           distribution: Array<{ range: string; count: number }>;
         }>;
       }
-      const [express, voi] = await Promise.allSettled([
+      const [algorand, voi] = await Promise.allSettled([
         this.readJson(
-          `${this.expressUrl()}/analytics/health-factor-distribution?network=${DORKFI_ALGORAND_NETWORK}`
+          `${this.algorandUrl()}/analytics/health-factor-distribution?network=${DORKFI_ALGORAND_NETWORK}`
         ),
         this.readJson(
           `${this.voiUrl()}/analytics/health-factor-distribution?network=${DORKFI_VOI_NETWORK}`
         ),
       ]);
-      const expressBody =
-        express.status === "fulfilled" && express.value.ok
-          ? express.value.body
+      const algorandBody =
+        algorand.status === "fulfilled" && algorand.value.ok
+          ? algorand.value.body
           : null;
       const voiBody =
         voi.status === "fulfilled" && voi.value.ok ? voi.value.body : null;
-      if (!expressBody && !voiBody) {
+      if (!algorandBody && !voiBody) {
         throw new Error("HTTP error! failed to fetch health factor distribution");
       }
       const counts = new Map<string, number>();
       for (const row of [
-        ...(expressBody?.data?.distribution ?? []),
+        ...(algorandBody?.data?.distribution ?? []),
         ...(voiBody?.data?.distribution ?? []),
       ]) {
         const range = String(row?.range ?? "");
