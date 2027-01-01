@@ -104,6 +104,10 @@ import {
   classifyNt200CreateBalanceBoxSimulateResult,
   isNt200CreateBalanceBoxAlreadyExistsError,
 } from "@/utils/nt200BalanceBox";
+import {
+  isVoiUnauthorizedDepositSimulateError,
+  VOI_UNAUTHORIZED_DEPOSIT_MESSAGE,
+} from "@/utils/errorUtils";
 
 export interface MarketData {
   appId: string;
@@ -6086,6 +6090,9 @@ export const deposit = async (
                   ? String(raw)
                   : "";
         console.error("Deposit simulation failed:", errMsg || customTx);
+        if (isVoiUnauthorizedDepositSimulateError(errMsg)) {
+          throw new Error(VOI_UNAUTHORIZED_DEPOSIT_MESSAGE);
+        }
         throw new Error(errMsg || "Deposit transaction failed");
       }
 

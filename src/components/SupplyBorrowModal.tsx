@@ -96,6 +96,8 @@ import { spendableAlgoHumanFromAccount } from "@/utils/algorandWalletBalance";
 import {
   getUserFriendlyError,
   isMarketInfoReadFailure,
+  isVoiUnauthorizedDepositSimulateError,
+  VOI_UNAUTHORIZED_DEPOSIT_MESSAGE,
 } from "@/utils/errorUtils";
 import {
   ALGORAND_MAINNET_NODELY_ALGOD_URL,
@@ -2332,6 +2334,14 @@ const SupplyBorrowModal = ({
         } else if (message.includes("gas") || message.includes("fee")) {
           errorMessage =
             "Transaction failed due to insufficient gas fees. Please ensure you have enough tokens for gas.";
+        } else if (
+          error.message === VOI_UNAUTHORIZED_DEPOSIT_MESSAGE ||
+          isVoiUnauthorizedDepositSimulateError(error.message)
+        ) {
+          errorMessage =
+            mode === "deposit"
+              ? VOI_UNAUTHORIZED_DEPOSIT_MESSAGE
+              : "Not authorized to borrow";
         } else {
           errorMessage = getUserFriendlyError(error);
         }
@@ -3197,6 +3207,15 @@ const SupplyBorrowModal = ({
         } else if (messageLower.includes("insufficient collateral for borrow")) {
           errorMessage =
             "Insufficient collateral for borrow. Please check your collateral balance, add collateral, or repay debt and try again.";
+        } else if (
+          message === VOI_UNAUTHORIZED_DEPOSIT_MESSAGE ||
+          isVoiUnauthorizedDepositSimulateError(message)
+        ) {
+          // Same pool assert reads box `da` on deposit and box `ba` on borrow.
+          errorMessage =
+            mode === "deposit"
+              ? VOI_UNAUTHORIZED_DEPOSIT_MESSAGE
+              : "Not authorized to borrow";
         } else if (messageLower.includes("tried to spend")) {
           errorMessage = `Insufficient ${networkToUse === "algorand-mainnet" ? "Algorand" : "Voi"
             } Network balance for this transaction. Please check your wallet balance and try again.`;
