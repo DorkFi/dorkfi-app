@@ -83,8 +83,8 @@ interface ImportMetaEnv {
   /** Optional origin for Easy Start sponsor API (default `/api/easy-start`). */
   readonly VITE_EASY_START_API_BASE?: string;
   /**
-   * Express DorkFi API origin for Algorand (and unscoped Express fallbacks).
-   * Default `https://dorkfi-api.nautilus.sh`.
+   * Algorand DorkFi API origin. Default `https://dorkfi.algorand.api.nautilus.sh`.
+   * Set to `https://dorkfi-api.nautilus.sh` to send Algorand traffic back to Express.
    */
   readonly VITE_DORKFI_API_URL?: string;
   /**

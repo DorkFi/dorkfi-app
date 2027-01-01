@@ -22,7 +22,8 @@ This guide explains how to use the transaction-metadata POST endpoint to immedia
 
 ## API Base URLs
 
-- **Production**: `https://dorkfi-api.nautilus.sh`
+- **Production (Algorand)**: `https://dorkfi.algorand.api.nautilus.sh`
+- **Production (Voi)**: `https://dorkfi.voi.api.nautilus.sh`
 - **Development**: `http://localhost:3000`
 
 ## Endpoint Details
@@ -32,7 +33,8 @@ This guide explains how to use the transaction-metadata POST endpoint to immedia
 Fetches transaction metadata from the Algorand indexer and stores it in the application's metadata store.
 
 **Full URL Examples:**
-- Production: `https://dorkfi-api.nautilus.sh/transaction-metadata/{transactionId}`
+- Production Algorand: `https://dorkfi.algorand.api.nautilus.sh/transaction-metadata/{transactionId}`
+- Production Voi: `https://dorkfi.voi.api.nautilus.sh/transaction-metadata/{transactionId}`
 - Development: `http://localhost:3000/transaction-metadata/{transactionId}`
 
 #### Parameters
@@ -126,7 +128,7 @@ Once the transaction is confirmed, immediately call the transaction-metadata end
 ```javascript
 const updateTransactionMetadata = async (txId, network) => {
   try {
-    const apiBaseUrl = process.env.API_BASE_URL || 'https://dorkfi-api.nautilus.sh';
+    const apiBaseUrl = process.env.API_BASE_URL || 'https://dorkfi.algorand.api.nautilus.sh';
     const networkParam = network ? `?network=${network}` : '';
     
     const response = await fetch(
@@ -336,7 +338,7 @@ export const useTransactionMetadata = () => {
     setError(null);
     
     try {
-      const apiBaseUrl = process.env.REACT_APP_API_URL || 'https://dorkfi-api.nautilus.sh';
+      const apiBaseUrl = process.env.REACT_APP_API_URL || 'https://dorkfi.algorand.api.nautilus.sh';
       const networkParam = network ? `?network=${network}` : '';
       
       const response = await fetch(
@@ -628,7 +630,7 @@ export const updateTransactionMetadata = async (
   network: string
 ): Promise<void> => {
   try {
-    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'https://dorkfi-api.nautilus.sh';
+    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'https://dorkfi.algorand.api.nautilus.sh';
     const networkParam = network ? `?network=${network}` : '';
     
     const response = await fetch(

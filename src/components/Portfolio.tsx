@@ -4466,7 +4466,7 @@ const Portfolio = () => {
               }
             }
 
-            // Phase B: oracle refine — non-blocking; merge never replaces oracle with bulk
+            // Phase B: rebuild rows missing API oracle USD — non-blocking
             if (refineJobs.length > 0) {
               void refinePortfolioMarketsPhaseB(
                 refineJobs,

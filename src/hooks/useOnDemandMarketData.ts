@@ -21,16 +21,14 @@ import {
 } from "@/config";
 import { runWithConcurrency } from "@/utils/runWithConcurrency";
 import {
-  applyOnchainPauseToMarketInfo,
-  applyOnchainPauseToMarketInfos,
   buildMarketInfoFromRawMarketData,
+  buildMarketInfoFromRawMarketDataSync,
   fetchBulkApiMarketDataMap,
   fetchMarketInfo,
   marketDataLookupKey,
   type MarketData,
   type MarketInfo,
 } from "@/services/lendingService";
-import { isOnchainPauseFlagEnabled } from "@/utils/onchainPauseFlag";
 import {
   estimateFolksDepositMintedFAssetAmount,
   folksFAssetHumanToUnderlyingHuman,
@@ -193,77 +191,25 @@ export function marketRowAfterFailedLoad(
 }
 
 /**
- * Voi markets already have pause, price, and rates on the bulk snapshot.
- * Paint those rows first; chain pause overlay runs after the table is visible.
+ * Bulk `/market-data` rows already carry the facade pause bit on Voi and Algorand.
  */
 export function shouldDeferOnchainPauseUntilAfterMarketsPaint(
   networkId: string
 ): boolean {
-  return String(networkId ?? "").trim() === "voi-mainnet";
+  const id = String(networkId ?? "").trim();
+  return id === "voi-mainnet" || id === "algorand-mainnet";
 }
 
 /**
  * Pause flags for the first markets paint.
- * Voi keeps the snapshot `paused` bit; Algorand still waits on chain.
+ * Trust the API `paused` bit; do not overlay a client `get_market` read.
  */
 export async function resolveMarketsPaintPauseInfos(
   infos: MarketInfo[],
-  networkId: string,
-  options?: { bypassCache?: boolean }
+  _networkId: string,
+  _options?: { bypassCache?: boolean }
 ): Promise<MarketInfo[]> {
-  if (shouldDeferOnchainPauseUntilAfterMarketsPaint(networkId)) {
-    return infos;
-  }
-  return applyOnchainPauseToMarketInfos(infos, options);
-}
-
-function overlayPausedMarketInfosOnRows(
-  rows: Record<string, OnDemandMarketData>,
-  pausedInfos: MarketInfo[]
-): Record<string, OnDemandMarketData> {
-  const pausedByKey = new Map(
-    pausedInfos.map((info) => [
-      marketDataLookupKey(info.poolId, info.marketId),
-      info,
-    ])
-  );
-  const next = { ...rows };
-  for (const [key, row] of Object.entries(rows)) {
-    const info = row.marketInfo;
-    if (!info) continue;
-    const pausedInfo = pausedByKey.get(
-      marketDataLookupKey(info.poolId, info.marketId)
-    );
-    if (!pausedInfo) continue;
-    next[key] = { ...row, marketInfo: pausedInfo };
-  }
-  return next;
-}
-
-/** Keep current row fields; only copy the chain pause bit onto `marketInfo`. */
-function overlayPausedFlagsOnRows(
-  rows: Record<string, OnDemandMarketData>,
-  pausedInfos: MarketInfo[]
-): Record<string, OnDemandMarketData> {
-  const pausedByKey = new Map(
-    pausedInfos.map((info) => [
-      marketDataLookupKey(info.poolId, info.marketId),
-      info.isPaused,
-    ])
-  );
-  let changed = false;
-  const next = { ...rows };
-  for (const [key, row] of Object.entries(rows)) {
-    const info = row.marketInfo;
-    if (!info) continue;
-    const paused = pausedByKey.get(
-      marketDataLookupKey(info.poolId, info.marketId)
-    );
-    if (typeof paused !== "boolean" || info.isPaused === paused) continue;
-    changed = true;
-    next[key] = { ...row, marketInfo: { ...info, isPaused: paused } };
-  }
-  return changed ? next : rows;
+  return infos;
 }
 
 /** `network.tokens` object key (e.g. `ALGO` when the row's `originalSymbol` is `fALGO`). */
@@ -405,7 +351,8 @@ const DEFAULT_THROTTLE_MS = 120 * 1000;
 const MARKET_FETCH_CONCURRENCY = 6;
 const FOLKS_MINT_RATIO_CACHE_TTL_MS = 60_000;
 /** Persist last fast-paint snapshot so remounts can show data before the bulk GET returns. */
-const MARKETS_SESSION_CACHE_TTL_MS = 60_000;
+const MARKETS_SESSION_CACHE_TTL_MS = DEFAULT_THROTTLE_MS;
+const PHASE_B_FLUSH_MS = 50;
 
 /**
  * Keep only rows whose cache keys are in the current token set.
@@ -632,10 +579,10 @@ export const useOnDemandMarketData = ({
     [tokenMarketKeys]
   );
 
-  // Clear markets data when network changes (invalidate in-flight hydrates/loads)
+  // Invalidate in-flight hydrates/loads when the network changes.
+  // Row skeletons / session snapshots are applied in the tokens effect below.
   useEffect(() => {
     marketsDataEpochRef.current += 1;
-    setMarketsData({});
     setLoadingMarkets(new Set());
     setCurrentPage(1);
   }, [currentNetwork]);
@@ -714,9 +661,19 @@ export const useOnDemandMarketData = ({
     });
 
     if (Object.keys(initialData).length > 0) {
-      setMarketsData(initialData);
+      const sessionCached = readMarketsSessionCache(
+        currentNetwork,
+        includeExcludedPools
+      );
+      const scopedCached = sessionCached
+        ? pickMarketsDataForKeys(sessionCached, Object.keys(initialData))
+        : {};
+      setMarketsData({
+        ...initialData,
+        ...scopedCached,
+      });
     }
-  }, [tokens, currentNetwork]);
+  }, [tokens, currentNetwork, includeExcludedPools]);
 
   useEffect(() => {
     if (currentNetwork !== "algorand-mainnet") return;
@@ -1131,22 +1088,7 @@ export const useOnDemandMarketData = ({
               sessionCached,
               tokenMarketKeySet
             );
-            let cachedRows = scopedCached;
-            const deferPause =
-              shouldDeferOnchainPauseUntilAfterMarketsPaint(currentNetwork);
-            const cachedInfos = Object.values(scopedCached)
-              .map((row) => row.marketInfo)
-              .filter((info): info is MarketInfo => Boolean(info));
-            if (isOnchainPauseFlagEnabled() && !deferPause) {
-              const pausedInfos = await applyOnchainPauseToMarketInfos(
-                cachedInfos
-              );
-              if (!isCurrent()) return;
-              cachedRows = overlayPausedMarketInfosOnRows(
-                scopedCached,
-                pausedInfos
-              );
-            }
+            const cachedRows = scopedCached;
             setMarketsData((prev) => ({
               ...pickMarketsDataForKeys(prev, tokenMarketKeySet),
               ...cachedRows,
@@ -1156,28 +1098,34 @@ export const useOnDemandMarketData = ({
               for (const k of Object.keys(cachedRows)) next.delete(k);
               return next;
             });
-            // Cached Voi rows can stay fresh through Phase A, so overlay pause
-            // in the background instead of blocking the remount paint.
-            if (
-              deferPause &&
-              isOnchainPauseFlagEnabled() &&
-              cachedInfos.length > 0
-            ) {
-              void applyOnchainPauseToMarketInfos(cachedInfos).then(
-                (pausedInfos) => {
-                  if (!isCurrent()) return;
-                  setMarketsData((prev) =>
-                    overlayPausedFlagsOnRows(prev, pausedInfos)
-                  );
-                }
-              );
-            }
+          }
+        }
+
+        if (currentNetwork === "algorand-mainnet") {
+          for (const token of tokens) {
+            const tokensMapKey = tokenConfigObjectKey(token);
+            const tokenConfig = resolveTokenConfigFromMapEntry(
+              getNetworkConfig(currentNetwork).tokens[tokensMapKey],
+              token,
+              token.poolId
+            );
+            const folksOd = tokenConfig
+              ? getAnyFolksAdapter(tokenConfig)
+              : undefined;
+            if (!folksOd) continue;
+            void getCachedFolksMintedFAssetPerOneUnderlying({
+              poolName: folksOd.folksParams.pool,
+              decimals: token.decimals,
+              networkId: currentNetwork,
+            });
           }
         }
 
         let bulkMap: Map<string, MarketData> | null = null;
         try {
-          bulkMap = await fetchBulkApiMarketDataMap(currentNetwork);
+          bulkMap = await fetchBulkApiMarketDataMap(currentNetwork, {
+            bypassCache,
+          });
         } catch (e) {
           console.warn(
             "Bulk market-data fetch failed; falling back to per-market loads",
@@ -1245,14 +1193,12 @@ export const useOnDemandMarketData = ({
           }
 
           try {
-            const marketInfo = await buildMarketInfoFromRawMarketData(
+            const marketInfo = buildMarketInfoFromRawMarketDataSync(
               raw,
               String(tokenPoolId),
               String(marketId),
-              currentNetwork,
-              { applyOracle: false }
+              currentNetwork
             );
-            if (!isCurrent()) return;
             if (!marketInfo) {
               gapFillTokens.push(token);
               continue;
@@ -1292,7 +1238,6 @@ export const useOnDemandMarketData = ({
             build.tokenPoolId,
             { deferExtras: true }
           );
-          if (!isCurrent()) return;
           refineJobs.push({
             token: build.token,
             raw: build.raw,
@@ -1326,8 +1271,49 @@ export const useOnDemandMarketData = ({
           });
         }
 
-        // Phase B: refine oracle prices + Folks conversions in the background (non-blocking).
+        // Phase B: Folks conversions in the background (non-blocking).
         if (refineJobs.length > 0) {
+          const pendingPhaseB: Record<string, OnDemandMarketData> = {};
+          let flushTimer: ReturnType<typeof setTimeout> | null = null;
+          const flushPhaseB = () => {
+            flushTimer = null;
+            if (!isCurrent()) return;
+            const keysToFlush = Object.keys(pendingPhaseB);
+            if (keysToFlush.length === 0) return;
+            const batch = { ...pendingPhaseB };
+            for (const key of keysToFlush) delete pendingPhaseB[key];
+            setMarketsData((prev) => {
+              const next = { ...prev };
+              for (const [key, row] of Object.entries(batch)) {
+                const currentPaused = prev[key]?.marketInfo?.isPaused;
+                next[key] =
+                  typeof currentPaused === "boolean" && row.marketInfo
+                    ? {
+                        ...row,
+                        marketInfo: {
+                          ...row.marketInfo,
+                          isPaused: currentPaused,
+                        },
+                      }
+                    : row;
+              }
+              return next;
+            });
+            writeMarketsSessionCache(
+              currentNetwork,
+              includeExcludedPools,
+              {
+                ...marketsDataRef.current,
+                ...batch,
+              },
+              tokenMarketKeySet
+            );
+          };
+          const schedulePhaseBFlush = () => {
+            if (flushTimer != null) return;
+            flushTimer = setTimeout(flushPhaseB, PHASE_B_FLUSH_MS);
+          };
+
           void runWithConcurrency(
             refineJobs,
             MARKET_FETCH_CONCURRENCY,
@@ -1339,14 +1325,16 @@ export const useOnDemandMarketData = ({
                   job.tokenPoolId,
                   job.marketId,
                   currentNetwork,
-                  { applyOracle: true }
+                  { applyOracle: false }
                 );
                 if (!isCurrent() || !builtInfo) return;
-                const marketInfo = await applyOnchainPauseToMarketInfo(
-                  builtInfo,
-                  { bypassCache }
-                );
-                if (!isCurrent()) return;
+                const paused =
+                  marketsDataRef.current[job.tokenMarketKey]?.marketInfo
+                    ?.isPaused;
+                const marketInfo =
+                  typeof paused === "boolean"
+                    ? { ...builtInfo, isPaused: paused }
+                    : builtInfo;
                 const row = await buildOnDemandRow(
                   job.token,
                   marketInfo,
@@ -1354,32 +1342,27 @@ export const useOnDemandMarketData = ({
                   { deferExtras: false }
                 );
                 if (!isCurrent()) return;
-                setMarketsData((prev) => {
-                  const next = { ...prev, [job.tokenMarketKey]: row };
-                  return next;
-                });
-                writeMarketsSessionCache(
-                  currentNetwork,
-                  includeExcludedPools,
-                  {
-                    ...marketsDataRef.current,
-                    [job.tokenMarketKey]: row,
-                  },
-                  tokenMarketKeySet
-                );
+                pendingPhaseB[job.tokenMarketKey] = row;
+                schedulePhaseBFlush();
               } catch (error) {
                 console.warn(
-                  `Background oracle/Folks refine failed for ${job.tokenMarketKey}`,
+                  `Background Folks refine failed for ${job.tokenMarketKey}`,
                   error
                 );
               }
             }
-          );
+          ).then(() => {
+            if (flushTimer != null) {
+              clearTimeout(flushTimer);
+              flushTimer = null;
+            }
+            flushPhaseB();
+          });
         }
 
         // Gap-fill markets missing from the bulk response (capped concurrency).
         if (gapFillTokens.length > 0) {
-          await runWithConcurrency(
+          void runWithConcurrency(
             gapFillTokens,
             MARKET_FETCH_CONCURRENCY,
             async (token) => {
@@ -1397,7 +1380,7 @@ export const useOnDemandMarketData = ({
                   String(tokenPoolId),
                   String(marketId),
                   currentNetwork,
-                  bypassCache ? "contract" : "api"
+                  "api"
                 );
                 if (!isCurrent()) return;
                 if (marketInfo) {
@@ -1449,7 +1432,9 @@ export const useOnDemandMarketData = ({
         if (isCurrent()) {
           setLoadingMarkets((prev) => {
             const next = new Set(prev);
-            for (const k of keys) next.delete(k);
+            for (const k of keys) {
+              if (marketsDataRef.current[k]?.isLoaded) next.delete(k);
+            }
             return next;
           });
         }

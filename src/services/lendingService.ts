@@ -132,6 +132,20 @@ export interface MarketData {
   ntokenId: string;
   closeFactor: string;
   lastUpdated: number;
+  pauseSource?: string;
+  pauseUpdatedAt?: number;
+  oracleUsdPerToken?: number;
+  oraclePriceRaw?: string;
+  oraclePriceTimestampSec?: number;
+  oracleKey?: string;
+  priceSource?: string;
+}
+
+/** Finite API oracle USD greater than 0, otherwise undefined. */
+export function usableApiOracleUsdPerToken(value: unknown): number | undefined {
+  const n = typeof value === "number" ? value : Number(value);
+  if (Number.isFinite(n) && n > 0) return n;
+  return undefined;
 }
 
 export const decodeMarketData = (market: any[]): MarketData => {
@@ -198,7 +212,7 @@ export interface MarketInfo {
   reservesAmount?: string;
   /** Market `lastUpdateTime` from chain as ISO 8601. */
   chainLastUpdateIso?: string;
-  /** USD per token from price-oracle contract when fresher than `get_market.price`. */
+  /** USD per token from `/market-data` oracle overlay, or a prior oracle attach. */
   oracleUsdPerToken?: number;
   /** Unix seconds from price-oracle `get_price_with_timestamp`. */
   oraclePriceTimestampSec?: number;
@@ -639,12 +653,6 @@ export const fetchMarketInfoFromContract = async (
   networkId: NetworkId,
   method: FetchMarketInfoContractMethod = "get_market"
 ): Promise<MarketData> => {
-  console.log("fetchMarketInfoFromContract", {
-    poolId,
-    marketId,
-    networkId,
-    method,
-  });
   try {
     if (!poolId || !marketId || !networkId) {
       throw new Error(
@@ -680,7 +688,6 @@ export const fetchMarketInfoFromContract = async (
           ? await ci.sync_market(Number(marketId))
           : await ci.get_market(Number(marketId));
       if (!marketR.success) {
-        console.log("marketR", { marketR, method });
         console.error(`Contract call failed for market ${marketId}:`, marketR);
         throw new Error(`Failed to get market info for market ${marketId}`);
       }
@@ -827,16 +834,28 @@ export function marketDataLookupKey(
   return `${String(appId)}:${String(marketId)}`;
 }
 
-/**
- * One network-wide GET of market snapshots (avoids N+1 per-market requests).
- */
-export async function fetchBulkApiMarketDataMap(
+const BULK_MARKET_DATA_CACHE_TTL_MS = 60_000;
+const displayTokensByNetwork = new Map<
+  NetworkId,
+  ReturnType<typeof getAllTokensWithDisplayInfo>
+>();
+
+function bulkMarketDataCacheKey(networkId: NetworkId): string {
+  return `bulkMarketData:${networkId}`;
+}
+
+function displayTokensForNetwork(networkId: NetworkId) {
+  const cached = displayTokensByNetwork.get(networkId);
+  if (cached) return cached;
+  const tokens = getAllTokensWithDisplayInfo(networkId);
+  displayTokensByNetwork.set(networkId, tokens);
+  return tokens;
+}
+
+async function fetchBulkApiMarketDataMapUncached(
   networkId: NetworkId
 ): Promise<Map<string, MarketData>> {
   const map = new Map<string, MarketData>();
-  if (!isAlgorandCompatibleNetwork(networkId)) {
-    return map;
-  }
   const response = await dorkfiAPIService.getMarketDataByNetwork(networkId);
   if (!response?.success || !Array.isArray(response.data)) {
     throw new Error(
@@ -858,18 +877,48 @@ export async function fetchBulkApiMarketDataMap(
   return map;
 }
 
+/**
+ * One network-wide GET of market snapshots (avoids N+1 per-market requests).
+ * Concurrent callers share one in-flight GET; successful maps stay warm for 60s.
+ */
+export async function fetchBulkApiMarketDataMap(
+  networkId: NetworkId,
+  options?: { bypassCache?: boolean }
+): Promise<Map<string, MarketData>> {
+  if (!isAlgorandCompatibleNetwork(networkId)) {
+    return new Map();
+  }
+  const cacheKey = bulkMarketDataCacheKey(networkId);
+  if (options?.bypassCache) {
+    invalidateRpcReadCache(cacheKey);
+  }
+  const cached = await withRpcReadCache(
+    cacheKey,
+    () => fetchBulkApiMarketDataMapUncached(networkId),
+    BULK_MARKET_DATA_CACHE_TTL_MS,
+    { shouldCache: (map) => map.size > 0 }
+  );
+  return new Map(cached);
+}
+
+/** Warm the bulk market-data cache without blocking UI. */
+export function prefetchBulkApiMarketDataMap(networkId: NetworkId): void {
+  void fetchBulkApiMarketDataMap(networkId).catch(() => undefined);
+}
+
 function resolveDisplayTokenForMarket(
   networkId: NetworkId,
   poolId: string,
   marketId: string
 ) {
-  let token = getAllTokensWithDisplayInfo(networkId).find(
+  const tokens = displayTokensForNetwork(networkId);
+  let token = tokens.find(
     (t) =>
       String(t.underlyingContractId) === String(marketId) &&
       String(t.poolId) === String(poolId)
   );
   if (!token) {
-    token = getAllTokensWithDisplayInfo(networkId).find(
+    token = tokens.find(
       (t) => String(t.underlyingContractId) === String(marketId)
     );
   }
@@ -909,15 +958,14 @@ function resolveTokenConfigForMarket(
 }
 
 /**
- * Build {@link MarketInfo} from a raw API/contract market snapshot (no HTTP).
+ * CPU-only {@link MarketInfo} build from a raw snapshot (no oracle RPC).
  */
-export async function buildMarketInfoFromRawMarketData(
+export function buildMarketInfoFromRawMarketDataSync(
   marketData: MarketData,
   poolId: string,
   marketId: string,
-  networkId: NetworkId,
-  options?: { applyOracle?: boolean }
-): Promise<MarketInfo | null> {
+  networkId: NetworkId
+): MarketInfo | null {
   const token = resolveDisplayTokenForMarket(networkId, poolId, marketId);
   if (!token) {
     console.error(
@@ -1048,17 +1096,66 @@ export async function buildMarketInfoFromRawMarketData(
     borrowApyCalculation,
   };
 
-  if (options?.applyOracle !== false) {
-    await applyOraclePriceToMarketInfo(
-      marketInfo,
-      market,
-      token,
-      tokenConfig,
-      networkId
+  const oracleUsd = usableApiOracleUsdPerToken(market.oracleUsdPerToken);
+  if (oracleUsd != null) {
+    marketInfo.oracleUsdPerToken = oracleUsd;
+    const ts = Number(market.oraclePriceTimestampSec);
+    if (Number.isFinite(ts) && ts > 0) {
+      marketInfo.oraclePriceTimestampSec = ts;
+    }
+    marketInfo.price = marketInfoFormattedPriceFromUsdPerToken(
+      oracleUsd,
+      tokenDecimals
     );
   }
 
   return marketInfo;
+}
+
+/**
+ * Build {@link MarketInfo} from a raw API/contract market snapshot (no HTTP).
+ * Oracle USD comes from the `/market-data` overlay when present. Missing API
+ * USD keeps the snapshot `price`. This path does not simulate the oracle.
+ */
+export async function buildMarketInfoFromRawMarketData(
+  marketData: MarketData,
+  poolId: string,
+  marketId: string,
+  networkId: NetworkId,
+  _options?: { applyOracle?: boolean }
+): Promise<MarketInfo | null> {
+  return buildMarketInfoFromRawMarketDataSync(
+    marketData,
+    poolId,
+    marketId,
+    networkId
+  );
+}
+
+/** Warm oracle USD cache for Phase B without waiting on per-row refine. */
+export async function prefetchOraclePricesForMarketInfos(
+  infos: MarketInfo[],
+  networkId: NetworkId
+): Promise<void> {
+  const jobs = infos.flatMap((info) => {
+    const keys = [info.marketId, info.tokenContractId, info.tokenId]
+      .map((k) => (k != null ? String(k).trim() : ""))
+      .filter((k, i, arr) => k !== "" && arr.indexOf(k) === i);
+    return keys.map((oracleKey) => ({
+      oracleKey,
+      decimals: info.decimals || 6,
+    }));
+  });
+  const seen = new Set<string>();
+  const unique = jobs.filter((job) => {
+    const id = `${job.oracleKey}:${job.decimals}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  await runWithConcurrency(unique, 6, async (job) => {
+    await readOracleUsdPerToken(networkId, job.oracleKey, job.decimals);
+  });
 }
 
 /**
@@ -1072,13 +1169,6 @@ export const fetchMarketInfo = async (
   source: "contract" | "api" = "api",
   contractReadMethod: FetchMarketInfoContractMethod = "get_market"
 ): Promise<MarketInfo | null> => {
-  console.log("fetchMarketInfo", {
-    poolId,
-    marketId,
-    networkId,
-    source,
-    contractReadMethod,
-  });
   try {
     if (!poolId || !marketId || !networkId || !source) {
       throw new Error(
@@ -1135,18 +1225,12 @@ export const fetchMarketInfo = async (
           Number(marketId)
         );
         if (getMarketResponse?.success && getMarketResponse?.data) {
-          console.log({ apiMarket: getMarketResponse.data });
           marketData = getMarketResponse.data as unknown as MarketData;
           fromApi = true;
         } else {
           marketData = await readFromContract();
         }
       }
-
-      console.log(
-        "=============== [fetchMarketInfo] marketData ===============",
-        { marketData, fromApi }
-      );
 
       let marketInfo = marketData ? await buildOrNull(marketData) : null;
       if (!marketInfo && fromApi) {
@@ -1159,11 +1243,6 @@ export const fetchMarketInfo = async (
         fromApi = false;
       }
 
-      if (marketInfo && fromApi) {
-        marketInfo = await applyOnchainPauseToMarketInfo(marketInfo);
-      }
-
-      console.log("fetchMarketInfo marketInfo", { marketInfo });
       return marketInfo;
     } else if (isEVMNetwork(networkId)) {
       // For EVM networks, we need to implement contract interaction
