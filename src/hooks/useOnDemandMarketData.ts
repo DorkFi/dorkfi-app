@@ -192,6 +192,80 @@ export function marketRowAfterFailedLoad(
   } as OnDemandMarketData;
 }
 
+/**
+ * Voi markets already have pause, price, and rates on the bulk snapshot.
+ * Paint those rows first; chain pause overlay runs after the table is visible.
+ */
+export function shouldDeferOnchainPauseUntilAfterMarketsPaint(
+  networkId: string
+): boolean {
+  return String(networkId ?? "").trim() === "voi-mainnet";
+}
+
+/**
+ * Pause flags for the first markets paint.
+ * Voi keeps the snapshot `paused` bit; Algorand still waits on chain.
+ */
+export async function resolveMarketsPaintPauseInfos(
+  infos: MarketInfo[],
+  networkId: string,
+  options?: { bypassCache?: boolean }
+): Promise<MarketInfo[]> {
+  if (shouldDeferOnchainPauseUntilAfterMarketsPaint(networkId)) {
+    return infos;
+  }
+  return applyOnchainPauseToMarketInfos(infos, options);
+}
+
+function overlayPausedMarketInfosOnRows(
+  rows: Record<string, OnDemandMarketData>,
+  pausedInfos: MarketInfo[]
+): Record<string, OnDemandMarketData> {
+  const pausedByKey = new Map(
+    pausedInfos.map((info) => [
+      marketDataLookupKey(info.poolId, info.marketId),
+      info,
+    ])
+  );
+  const next = { ...rows };
+  for (const [key, row] of Object.entries(rows)) {
+    const info = row.marketInfo;
+    if (!info) continue;
+    const pausedInfo = pausedByKey.get(
+      marketDataLookupKey(info.poolId, info.marketId)
+    );
+    if (!pausedInfo) continue;
+    next[key] = { ...row, marketInfo: pausedInfo };
+  }
+  return next;
+}
+
+/** Keep current row fields; only copy the chain pause bit onto `marketInfo`. */
+function overlayPausedFlagsOnRows(
+  rows: Record<string, OnDemandMarketData>,
+  pausedInfos: MarketInfo[]
+): Record<string, OnDemandMarketData> {
+  const pausedByKey = new Map(
+    pausedInfos.map((info) => [
+      marketDataLookupKey(info.poolId, info.marketId),
+      info.isPaused,
+    ])
+  );
+  let changed = false;
+  const next = { ...rows };
+  for (const [key, row] of Object.entries(rows)) {
+    const info = row.marketInfo;
+    if (!info) continue;
+    const paused = pausedByKey.get(
+      marketDataLookupKey(info.poolId, info.marketId)
+    );
+    if (typeof paused !== "boolean" || info.isPaused === paused) continue;
+    changed = true;
+    next[key] = { ...row, marketInfo: { ...info, isPaused: paused } };
+  }
+  return changed ? next : rows;
+}
+
 /** `network.tokens` object key (e.g. `ALGO` when the row's `originalSymbol` is `fALGO`). */
 function tokenConfigObjectKey(token: {
   configKey?: string;
@@ -1058,30 +1132,20 @@ export const useOnDemandMarketData = ({
               tokenMarketKeySet
             );
             let cachedRows = scopedCached;
-            if (isOnchainPauseFlagEnabled()) {
-              const cachedInfos = Object.values(scopedCached)
-                .map((row) => row.marketInfo)
-                .filter((info): info is MarketInfo => Boolean(info));
+            const deferPause =
+              shouldDeferOnchainPauseUntilAfterMarketsPaint(currentNetwork);
+            const cachedInfos = Object.values(scopedCached)
+              .map((row) => row.marketInfo)
+              .filter((info): info is MarketInfo => Boolean(info));
+            if (isOnchainPauseFlagEnabled() && !deferPause) {
               const pausedInfos = await applyOnchainPauseToMarketInfos(
                 cachedInfos
               );
               if (!isCurrent()) return;
-              const pausedByKey = new Map(
-                pausedInfos.map((info) => [
-                  marketDataLookupKey(info.poolId, info.marketId),
-                  info,
-                ])
+              cachedRows = overlayPausedMarketInfosOnRows(
+                scopedCached,
+                pausedInfos
               );
-              cachedRows = { ...scopedCached };
-              for (const [key, row] of Object.entries(scopedCached)) {
-                const info = row.marketInfo;
-                if (!info) continue;
-                const pausedInfo = pausedByKey.get(
-                  marketDataLookupKey(info.poolId, info.marketId)
-                );
-                if (!pausedInfo) continue;
-                cachedRows[key] = { ...row, marketInfo: pausedInfo };
-              }
             }
             setMarketsData((prev) => ({
               ...pickMarketsDataForKeys(prev, tokenMarketKeySet),
@@ -1092,6 +1156,22 @@ export const useOnDemandMarketData = ({
               for (const k of Object.keys(cachedRows)) next.delete(k);
               return next;
             });
+            // Cached Voi rows can stay fresh through Phase A, so overlay pause
+            // in the background instead of blocking the remount paint.
+            if (
+              deferPause &&
+              isOnchainPauseFlagEnabled() &&
+              cachedInfos.length > 0
+            ) {
+              void applyOnchainPauseToMarketInfos(cachedInfos).then(
+                (pausedInfos) => {
+                  if (!isCurrent()) return;
+                  setMarketsData((prev) =>
+                    overlayPausedFlagsOnRows(prev, pausedInfos)
+                  );
+                }
+              );
+            }
           }
         }
 
@@ -1196,8 +1276,9 @@ export const useOnDemandMarketData = ({
 
         if (!isCurrent()) return;
 
-        const phaseAInfos = await applyOnchainPauseToMarketInfos(
+        const phaseAInfos = await resolveMarketsPaintPauseInfos(
           phaseABuilds.map((build) => build.marketInfo),
+          currentNetwork,
           { bypassCache }
         );
         if (!isCurrent()) return;

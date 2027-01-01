@@ -1,3 +1,5 @@
+import { dorkfiApiBaseUrl } from "@/services/dorkfiApiUrl";
+
 /**
  * Updates transaction metadata immediately after confirmation
  * This is a non-blocking optimization - failures are logged but don't throw
@@ -8,6 +10,7 @@
  * @returns Promise that resolves when metadata is updated (or fails silently)
  */
 
+
 /** Rounds to poll algod after submit. 4 is too tight when the broadcast node lags Pera. */
 export const TX_CONFIRMATION_WAIT_ROUNDS = 16;
 
@@ -17,8 +20,7 @@ function postTransactionMetadata(
   txId: string,
   network?: string
 ): Promise<Response> {
-  const apiBaseUrl =
-    import.meta.env.VITE_DORKFI_API_URL || "https://dorkfi-api.nautilus.sh";
+  const apiBaseUrl = dorkfiApiBaseUrl(network);
   const networkParam = network ? `?network=${network}` : "";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), METADATA_FETCH_TIMEOUT_MS);

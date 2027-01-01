@@ -41,6 +41,19 @@ export function isTransactionUserRejection(error: unknown): boolean {
   return false;
 }
 
+/**
+ * Voi A/B pool `deposit` reads box `da` in `_authority_app_id`.
+ * A missing box fails at pc=5929 (`btoi; swap; assert`) on apps 47139778 and 47139781.
+ */
+export function isVoiUnauthorizedDepositSimulateError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /logic eval error:\s*assert failed pc=5929\.\s*Details:\s*app=(?:47139781|47139778),\s*pc=5929,\s*opcodes=btoi;\s*swap;\s*assert/i.test(
+    msg
+  );
+}
+
+export const VOI_UNAUTHORIZED_DEPOSIT_MESSAGE = "Not authorized to deposit";
+
 /** True when the failure is a market snapshot read, not a dropped connection. */
 export function isMarketInfoReadFailure(message: string): boolean {
   const lower = message.toLowerCase();
@@ -108,6 +121,13 @@ export function getUserFriendlyError(error: unknown): string {
 
   if (errorMessage.includes("insufficient collateral for borrow")) {
     return "Insufficient collateral for borrow. Please check your collateral balance, add collateral, or repay debt and try again.";
+  }
+
+  if (
+    errorMessage === VOI_UNAUTHORIZED_DEPOSIT_MESSAGE ||
+    isVoiUnauthorizedDepositSimulateError(errorMessage)
+  ) {
+    return VOI_UNAUTHORIZED_DEPOSIT_MESSAGE;
   }
 
   // nt200 createBalanceBox when the user box already exists

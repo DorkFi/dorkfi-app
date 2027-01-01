@@ -7072,13 +7072,7 @@ export default function AdminDashboard() {
     setReserveDataError(null);
 
     try {
-      const response = await fetch("https://dorkfi-api.nautilus.sh/market-data");
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data = await response.json();
+      const data = await dorkfiAPIService.getAllMarketData();
 
       if (data.success && data.data) {
         setReserveData(data.data);

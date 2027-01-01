@@ -130,6 +130,7 @@ import {
 } from "@/components/xchain/XchainUsdcBridgeControls";
 import {
   createDebouncedPrefetch,
+  prefetchTinymanSwapModalChunk,
   warmMarketDetailUserPositionRpc,
   poolIdFromMarketRow,
   marketRowKeyFromMarket,
@@ -3911,7 +3912,10 @@ const MarketsTable = () => {
                           variant="outline"
                           size="sm"
                           className="flex h-8 w-fit shrink-0 items-center gap-1.5 self-start rounded-lg border-border bg-muted/40 px-2.5 text-xs dark:bg-muted/25 hover:bg-muted/60 dark:hover:bg-muted/35 sm:self-center sm:text-sm"
+                          onMouseEnter={prefetchTinymanSwapModalChunk}
+                          onFocus={prefetchTinymanSwapModalChunk}
                           onClick={() => {
+                            prefetchTinymanSwapModalChunk();
                             setTinymanSwapOpenForGasUp(false);
                             setIsTinymanSwapModalOpen(true);
                           }}
@@ -4003,7 +4007,10 @@ const MarketsTable = () => {
                               variant="outline"
                               size="sm"
                               className="h-8 w-fit shrink-0 gap-1 self-start rounded-lg border-border bg-muted/40 px-2 text-[11px] font-medium dark:bg-muted/25 hover:bg-muted/60 dark:hover:bg-muted/35 sm:self-center sm:gap-1.5 sm:rounded-xl sm:px-2.5 sm:text-xs lg:h-8 lg:px-2 lg:py-0"
+                              onMouseEnter={prefetchTinymanSwapModalChunk}
+                              onFocus={prefetchTinymanSwapModalChunk}
                               onClick={() => {
+                                prefetchTinymanSwapModalChunk();
                                 setTinymanSwapOpenForGasUp(true);
                                 setIsTinymanSwapModalOpen(true);
                               }}
@@ -4586,18 +4593,20 @@ const MarketsTable = () => {
             />
           )}
 
-        <TinymanSwapModal
-          isOpen={isTinymanSwapModalOpen}
-          onClose={() => {
-            setIsTinymanSwapModalOpen(false);
-            setTinymanSwapOpenForGasUp(false);
-          }}
-          networkId={currentNetwork as NetworkId}
-          initialReceiveAlgo={tinymanSwapOpenForGasUp}
-          onSwapSuccess={() =>
-            setMarketsToolbarAlgoRefreshNonce((n) => n + 1)
-          }
-        />
+        {isTinymanSwapModalOpen && (
+          <TinymanSwapModal
+            isOpen={isTinymanSwapModalOpen}
+            onClose={() => {
+              setIsTinymanSwapModalOpen(false);
+              setTinymanSwapOpenForGasUp(false);
+            }}
+            networkId={currentNetwork as NetworkId}
+            initialReceiveAlgo={tinymanSwapOpenForGasUp}
+            onSwapSuccess={() =>
+              setMarketsToolbarAlgoRefreshNonce((n) => n + 1)
+            }
+          />
+        )}
         </Suspense>
 
         {/* Claim Rewards Modal */}

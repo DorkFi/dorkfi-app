@@ -9553,7 +9553,10 @@ const Portfolio = () => {
 
             // Notify API that user profile has been updated
             try {
-              await dorkfiAPIService.updateUserProfile(activeAccount.address);
+              await dorkfiAPIService.updateUserProfile(
+                activeAccount.address,
+                currentNetwork
+              );
               console.log("User profile updated in API");
             } catch (apiError) {
               // Log error but don't fail the transaction - the on-chain update was successful

@@ -70,6 +70,10 @@ export function prefetchMintModalChunk(): void {
   void import("@/components/MintModal");
 }
 
+export function prefetchTinymanSwapModalChunk(): void {
+  void import("@/components/TinymanSwapModal");
+}
+
 /** Global user + per-asset borrow + pool collateral rows (fully parallel). */
 export function warmBorrowModalRpc(params: MarketActionTokenParams): void {
   if (!params.userAddress) return;

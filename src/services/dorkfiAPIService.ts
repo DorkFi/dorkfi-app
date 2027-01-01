@@ -1,9 +1,26 @@
 /**
  * DorkFi API Service
  *
- * This service provides integration with the DorkFi API
- * Documentation: https://dorkfi-api.nautilus.sh/api-docs/
+ * Algorand: Express (`VITE_DORKFI_API_URL` or https://dorkfi-api.nautilus.sh)
+ * Voi: dorkfiapi (`VITE_DORKFI_VOI_API_URL` or https://dorkfi.voi.api.nautilus.sh)
+ * Unscoped reads fan out and merge so Portfolio still sees both networks.
  */
+
+import {
+  DORKFI_ALGORAND_NETWORK,
+  DORKFI_VOI_NETWORK,
+  dorkfiApiBaseUrl,
+  dorkfiExpressApiBaseUrl,
+  dorkfiVoiApiBaseUrl,
+} from "@/services/dorkfiApiUrl";
+import {
+  mergeActivityResponse,
+  mergeAvatarResponse,
+  mergeGrowthResponse,
+  mergeListResponse,
+  mergeNetworkTotalsResponse,
+  mergeUserResponse,
+} from "@/services/dorkfiApiMerge";
 
 export interface HealthResponse {
   status: string;
@@ -119,8 +136,103 @@ export interface ApiListResponse<T> {
 }
 
 class DorkFiAPIService {
-  private baseUrl =
-    import.meta.env.VITE_DORKFI_API_URL || "https://dorkfi-api.nautilus.sh";
+  private apiUrl(network?: string | null): string {
+    return dorkfiApiBaseUrl(network);
+  }
+
+  private expressUrl(): string {
+    return dorkfiExpressApiBaseUrl();
+  }
+
+  private voiUrl(): string {
+    return dorkfiVoiApiBaseUrl();
+  }
+
+  private async readJson(
+    url: string,
+    init?: RequestInit
+  ): Promise<{ ok: boolean; status: number; body: any }> {
+    const response = await fetch(url, init);
+    let body: any = {};
+    try {
+      body = await response.json();
+    } catch {
+      body = {};
+    }
+    return { ok: response.ok, status: response.status, body };
+  }
+
+  private async fetchBoth(path: string, init?: RequestInit) {
+    const [express, voi] = await Promise.allSettled([
+      this.readJson(`${this.expressUrl()}${path}`, init),
+      this.readJson(`${this.voiUrl()}${path}`, init),
+    ]);
+    return {
+      express: express.status === "fulfilled" ? express.value : null,
+      voi: voi.status === "fulfilled" ? voi.value : null,
+    };
+  }
+
+  private appendQuery(
+    path: string,
+    params: Record<string, string | number | undefined>
+  ): string {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === "") continue;
+      search.set(key, String(value));
+    }
+    const qs = search.toString();
+    return qs ? `${path}?${qs}` : path;
+  }
+
+  private async fetchAnalytics(
+    path: string,
+    network?: string
+  ): Promise<any> {
+    if (network) {
+      const { ok, status, body } = await this.readJson(
+        `${this.apiUrl(network)}${path}`
+      );
+      if (!ok) throw new Error(`HTTP error! status: ${status}`);
+      return body;
+    }
+    return null;
+  }
+
+  private async fetchMergedActivity(
+    endpoint: string,
+    listKey: string,
+    params: Record<string, string | number | undefined>,
+    network?: string
+  ): Promise<any> {
+    if (network) {
+      const path = this.appendQuery(endpoint, { ...params, network });
+      return this.fetchAnalytics(path, network);
+    }
+    const expressPath = this.appendQuery(endpoint, {
+      ...params,
+      network: DORKFI_ALGORAND_NETWORK,
+    });
+    const voiPath = this.appendQuery(endpoint, {
+      ...params,
+      network: DORKFI_VOI_NETWORK,
+    });
+    const [express, voi] = await Promise.allSettled([
+      this.readJson(`${this.expressUrl()}${expressPath}`),
+      this.readJson(`${this.voiUrl()}${voiPath}`),
+    ]);
+    const expressBody =
+      express.status === "fulfilled" && express.value.ok
+        ? express.value.body
+        : null;
+    const voiBody =
+      voi.status === "fulfilled" && voi.value.ok ? voi.value.body : null;
+    if (!expressBody && !voiBody) {
+      throw new Error(`HTTP error! failed to fetch ${endpoint}`);
+    }
+    return mergeActivityResponse(expressBody, voiBody, listKey);
+  }
 
   /**
    * Health check endpoint
@@ -128,7 +240,7 @@ class DorkFiAPIService {
    */
   async healthCheck(): Promise<HealthResponse> {
     try {
-      const response = await fetch(`${this.baseUrl}/`);
+      const response = await fetch(`${this.expressUrl()}/`);
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -148,7 +260,7 @@ class DorkFiAPIService {
    */
   async detailedHealthCheck(): Promise<DetailedHealthResponse> {
     try {
-      const response = await fetch(`${this.baseUrl}/health/detailed`);
+      const response = await fetch(`${this.expressUrl()}/health/detailed`);
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -170,14 +282,14 @@ class DorkFiAPIService {
     ApiListResponse<LendingPoolGlobalState>
   > {
     try {
-      const response = await fetch(`${this.baseUrl}/lending-pool/global-state`);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/lending-pool/global-state");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch lending pool global states");
       }
-
-      const data = await response.json();
-      return data;
+      return mergeListResponse(
+        express?.ok ? express.body : null,
+        voi?.ok ? voi.body : express?.ok ? { success: true, data: (express.body?.data ?? []).filter((row: { network?: string }) => row.network === DORKFI_VOI_NETWORK) } : null
+      );
     } catch (error) {
       console.error("Error fetching all lending pool global states:", error);
       throw error;
@@ -194,7 +306,7 @@ class DorkFiAPIService {
   ): Promise<ApiListResponse<LendingPoolGlobalState>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/lending-pool/global-state/${encodeURIComponent(
+        `${this.apiUrl(network)}/lending-pool/global-state/${encodeURIComponent(
           network
         )}`
       );
@@ -226,7 +338,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<LendingPoolGlobalState>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/lending-pool/global-state/${encodeURIComponent(
+        `${this.apiUrl(network)}/lending-pool/global-state/${encodeURIComponent(
           network
         )}/${appId}`
       );
@@ -256,14 +368,23 @@ class DorkFiAPIService {
    */
   async getAllMarkets(): Promise<ApiListResponse<Market>> {
     try {
-      const response = await fetch(`${this.baseUrl}/markets`);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/markets");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch markets");
       }
-
-      const data = await response.json();
-      return data;
+      return mergeListResponse(
+        express?.ok ? express.body : null,
+        voi?.ok
+          ? voi.body
+          : express?.ok
+            ? {
+                success: true,
+                data: (express.body?.data ?? []).filter(
+                  (row: { network?: string }) => row.network === DORKFI_VOI_NETWORK
+                ),
+              }
+            : null
+      );
     } catch (error) {
       console.error("Error fetching all markets:", error);
       throw error;
@@ -278,7 +399,7 @@ class DorkFiAPIService {
   async getMarketsByNetwork(network: string): Promise<ApiListResponse<Market>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/markets/${encodeURIComponent(network)}`
+        `${this.apiUrl(network)}/markets/${encodeURIComponent(network)}`
       );
 
       if (!response.ok) {
@@ -305,7 +426,7 @@ class DorkFiAPIService {
   ): Promise<ApiListResponse<Market>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/markets/${encodeURIComponent(network)}/${appId}`
+        `${this.apiUrl(network)}/markets/${encodeURIComponent(network)}/${appId}`
       );
 
       if (!response.ok) {
@@ -337,7 +458,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<Market>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/markets/${encodeURIComponent(
+        `${this.apiUrl(network)}/markets/${encodeURIComponent(
           network
         )}/${appId}/${marketId}`
       );
@@ -367,14 +488,23 @@ class DorkFiAPIService {
    */
   async getAllMarketData(): Promise<ApiListResponse<MarketData>> {
     try {
-      const response = await fetch(`${this.baseUrl}/market-data`);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/market-data");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch market data");
       }
-
-      const data = await response.json();
-      return data;
+      return mergeListResponse(
+        express?.ok ? express.body : null,
+        voi?.ok
+          ? voi.body
+          : express?.ok
+            ? {
+                success: true,
+                data: (express.body?.data ?? []).filter(
+                  (row: { network?: string }) => row.network === DORKFI_VOI_NETWORK
+                ),
+              }
+            : null
+      );
     } catch (error) {
       console.error("Error fetching all market data:", error);
       throw error;
@@ -391,7 +521,7 @@ class DorkFiAPIService {
   ): Promise<ApiListResponse<MarketData>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/market-data/${encodeURIComponent(network)}`
+        `${this.apiUrl(network)}/market-data/${encodeURIComponent(network)}`
       );
 
       if (!response.ok) {
@@ -433,7 +563,7 @@ class DorkFiAPIService {
   ): Promise<ApiListResponse<MarketData>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/market-data/${encodeURIComponent(network)}/${appId}`
+        `${this.apiUrl(network)}/market-data/${encodeURIComponent(network)}/${appId}`
       );
 
       if (!response.ok) {
@@ -465,7 +595,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<MarketData>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/market-data/${encodeURIComponent(
+        `${this.apiUrl(network)}/market-data/${encodeURIComponent(
           network
         )}/${appId}/${marketId}`
       );
@@ -505,7 +635,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<MarketData>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/market-data/${encodeURIComponent(
+        `${this.apiUrl(network)}/market-data/${encodeURIComponent(
           network
         )}/${appId}/${marketId}`,
         {
@@ -537,28 +667,9 @@ class DorkFiAPIService {
    */
   async getAllUserHealth(): Promise<ApiListResponse<UserHealth>> {
     try {
-      const response = await fetch(`${this.baseUrl}/user-health`);
-
-      if (response.ok) {
-        const data = await response.json();
-        if (Array.isArray(data?.data)) {
-          return {
-            success: data.success !== false,
-            count: data.count ?? data.data.length,
-            data: data.data,
-            network: data.network,
-            appId: data.appId,
-          };
-        }
-      }
-    } catch {
-      // Fall through to per-network fetches.
-    }
-
-    try {
       const [algorand, voi] = await Promise.all([
-        this.getUserHealthByNetwork("algorand-mainnet"),
-        this.getUserHealthByNetwork("voi-mainnet"),
+        this.getUserHealthByNetwork(DORKFI_ALGORAND_NETWORK),
+        this.getUserHealthByNetwork(DORKFI_VOI_NETWORK),
       ]);
       const data = [
         ...(algorand.success ? algorand.data ?? [] : []),
@@ -585,7 +696,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<UserHealth>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/user-health/user/${encodeURIComponent(userAddress)}`
+        `${this.expressUrl()}/user-health/user/${encodeURIComponent(userAddress)}`
       );
 
       if (!response.ok) {
@@ -617,7 +728,7 @@ class DorkFiAPIService {
   ): Promise<ApiListResponse<UserHealth>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/user-health/${encodeURIComponent(network)}`
+        `${this.apiUrl(network)}/user-health/${encodeURIComponent(network)}`
       );
 
       if (!response.ok) {
@@ -647,7 +758,7 @@ class DorkFiAPIService {
   ): Promise<ApiListResponse<UserHealth>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/user-health/${encodeURIComponent(network)}/${appId}`
+        `${this.apiUrl(network)}/user-health/${encodeURIComponent(network)}/${appId}`
       );
 
       if (!response.ok) {
@@ -679,7 +790,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<UserHealth>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/user-health/${encodeURIComponent(
+        `${this.apiUrl(network)}/user-health/${encodeURIComponent(
           network
         )}/${appId}/${encodeURIComponent(userAddress)}`
       );
@@ -719,7 +830,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<UserHealth>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/user-health/${encodeURIComponent(
+        `${this.apiUrl(network)}/user-health/${encodeURIComponent(
           network
         )}/${appId}/${encodeURIComponent(userAddress)}`,
         {
@@ -752,14 +863,23 @@ class DorkFiAPIService {
    */
   async getAllUsers(): Promise<ApiListResponse<User>> {
     try {
-      const response = await fetch(`${this.baseUrl}/users`);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/users");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch users");
       }
-
-      const data = await response.json();
-      return data;
+      return mergeListResponse(
+        express?.ok ? express.body : null,
+        voi?.ok
+          ? voi.body
+          : express?.ok
+            ? {
+                success: true,
+                data: (express.body?.data ?? []).filter(
+                  (row: { network?: string }) => row.network === DORKFI_VOI_NETWORK
+                ),
+              }
+            : null
+      );
     } catch (error) {
       console.error("Error fetching all users:", error);
       throw error;
@@ -774,7 +894,7 @@ class DorkFiAPIService {
   async getUsersByNetwork(network: string): Promise<ApiListResponse<User>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/users/network/${encodeURIComponent(network)}`
+        `${this.apiUrl(network)}/users/network/${encodeURIComponent(network)}`
       );
 
       if (!response.ok) {
@@ -796,21 +916,26 @@ class DorkFiAPIService {
    */
   async getUser(userAddress: string): Promise<ApiResponse<User>> {
     try {
-      const response = await fetch(
-        `${this.baseUrl}/users/${encodeURIComponent(userAddress)}`,
-        { cache: "no-store" }
-      );
+      const path = `/users/${encodeURIComponent(userAddress)}`;
+      const init = { cache: "no-store" as RequestCache };
+      const { express, voi } = await this.fetchBoth(path, init);
 
-      if (!response.ok) {
-        if (response.status === 404) {
-          const errorData = await response.json();
-          return errorData;
-        }
-        throw new Error(`HTTP error! status: ${response.status}`);
+      if (!express && !voi) {
+        throw new Error("HTTP error! failed to fetch user");
       }
 
-      const data = await response.json();
-      return data;
+      const expressBody = express?.body ?? null;
+      const voiBody = voi?.body ?? null;
+      const merged = mergeUserResponse(
+        express && (express.ok || express.status === 404) ? expressBody : null,
+        voi && (voi.ok || voi.status === 404) ? voiBody : null
+      );
+
+      if (!express?.ok && express?.status !== 404 && !voi?.ok) {
+        throw new Error(`HTTP error! status: ${express?.status ?? voi?.status}`);
+      }
+
+      return merged as ApiResponse<User>;
     } catch (error) {
       console.error(`Error fetching user for address ${userAddress}:`, error);
       throw error;
@@ -822,10 +947,13 @@ class DorkFiAPIService {
    * @param userAddress - User address
    * @returns Promise<ApiResponse<any>>
    */
-  async updateUserProfile(userAddress: string): Promise<ApiResponse<any>> {
+  async updateUserProfile(
+    userAddress: string,
+    network?: string
+  ): Promise<ApiResponse<any>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/user-profile`,
+        `${this.apiUrl(network ?? DORKFI_VOI_NETWORK)}/user-profile`,
         {
           method: "POST",
           headers: {
@@ -871,7 +999,7 @@ class DorkFiAPIService {
     avatar: { avatarValue: string; imageUrl: string; network: string }
   ): Promise<ApiResponse<any>> {
     try {
-      const response = await fetch(`${this.baseUrl}/user-profile`, {
+      const response = await fetch(`${this.apiUrl(avatar.network)}/user-profile`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -917,20 +1045,20 @@ class DorkFiAPIService {
     userAddress: string
   ): Promise<ApiResponse<{ avatar: string | null }>> {
     try {
-      const response = await fetch(
-        `${this.baseUrl}/user-profile/${encodeURIComponent(userAddress)}`
-      );
-
-      if (!response.ok) {
-        if (response.status === 404) {
-          const errorData = await response.json();
-          return errorData;
+      const path = `/user-profile/${encodeURIComponent(userAddress)}`;
+      const { express, voi } = await this.fetchBoth(path);
+      if (!express?.ok && !voi?.ok) {
+        if (express?.status === 404 || voi?.status === 404) {
+          return (express?.body ?? voi?.body) as ApiResponse<{
+            avatar: string | null;
+          }>;
         }
-        throw new Error(`HTTP error! status: ${response.status}`);
+        throw new Error("HTTP error! failed to fetch user avatar");
       }
-
-      const data = await response.json();
-      return data;
+      return mergeAvatarResponse(
+        express?.ok ? express.body : null,
+        voi?.ok ? voi.body : null
+      ) as ApiResponse<{ avatar: string | null }>;
     } catch (error) {
       console.error(
         `Error fetching user avatar for address ${userAddress}:`,
@@ -957,7 +1085,7 @@ class DorkFiAPIService {
   ): Promise<ApiResponse<UserData>> {
     try {
       const response = await fetch(
-        `${this.baseUrl}/user-data/user/${encodeURIComponent(
+        `${this.apiUrl(network)}/user-data/user/${encodeURIComponent(
           userAddress
         )}/${encodeURIComponent(network)}/${appId}/${marketId}`,
         {
@@ -993,12 +1121,16 @@ class DorkFiAPIService {
    */
   async getTVL(): Promise<ApiResponse<{ totalTVL: number }>> {
     try {
-      const response = await fetch(`${this.baseUrl}/analytics/tvl`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/analytics/tvl");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch TVL");
       }
-      const data = await response.json();
-      return data;
+      return mergeNetworkTotalsResponse(
+        express?.ok ? express.body : null,
+        voi?.ok ? voi.body : null,
+        "totalTVL",
+        "tvl"
+      ) as ApiResponse<{ totalTVL: number }>;
     } catch (error) {
       console.error("Error fetching TVL:", error);
       throw error;
@@ -1031,17 +1163,62 @@ class DorkFiAPIService {
     }>
   > {
     try {
-      let url = `${this.baseUrl}/analytics/tvl-growth?period=${period}`;
-      if (startTime) url += `&startTime=${startTime}`;
-      if (endTime) url += `&endTime=${endTime}`;
-      if (network) url += `&network=${encodeURIComponent(network)}`;
-
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const path = this.appendQuery("/analytics/tvl-growth", {
+        period,
+        startTime,
+        endTime,
+        network,
+      });
+      if (network) {
+        return (await this.fetchAnalytics(path, network)) as ApiResponse<{
+          growth24h?: number;
+          growth7d?: number;
+          growth30d?: number;
+          dataPoints: Array<{
+            timestamp: number;
+            value: number;
+            network?: string;
+          }>;
+        }>;
       }
-      const data = await response.json();
-      return data;
+      const expressPath = this.appendQuery("/analytics/tvl-growth", {
+        period,
+        startTime,
+        endTime,
+        network: DORKFI_ALGORAND_NETWORK,
+      });
+      const voiPath = this.appendQuery("/analytics/tvl-growth", {
+        period,
+        startTime,
+        endTime,
+        network: DORKFI_VOI_NETWORK,
+      });
+      const [express, voi] = await Promise.allSettled([
+        this.readJson(`${this.expressUrl()}${expressPath}`),
+        this.readJson(`${this.voiUrl()}${voiPath}`),
+      ]);
+      const expressBody =
+        express.status === "fulfilled" && express.value.ok
+          ? express.value.body
+          : null;
+      const voiBody =
+        voi.status === "fulfilled" && voi.value.ok ? voi.value.body : null;
+      if (!expressBody && !voiBody) {
+        throw new Error("HTTP error! failed to fetch TVL growth");
+      }
+      return mergeGrowthResponse(expressBody, voiBody, [
+        "tvl",
+        "value",
+      ]) as ApiResponse<{
+        growth24h?: number;
+        growth7d?: number;
+        growth30d?: number;
+        dataPoints: Array<{
+          timestamp: number;
+          value: number;
+          network?: string;
+        }>;
+      }>;
     } catch (error) {
       console.error("Error fetching TVL growth:", error);
       throw error;
@@ -1054,12 +1231,16 @@ class DorkFiAPIService {
    */
   async getTotalBorrowed(): Promise<ApiResponse<{ totalBorrowed: number }>> {
     try {
-      const response = await fetch(`${this.baseUrl}/analytics/borrowed`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/analytics/borrowed");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch borrowed");
       }
-      const data = await response.json();
-      return data;
+      return mergeNetworkTotalsResponse(
+        express?.ok ? express.body : null,
+        voi?.ok ? voi.body : null,
+        "totalBorrowed",
+        "totalBorrowed"
+      ) as ApiResponse<{ totalBorrowed: number }>;
     } catch (error) {
       console.error("Error fetching total borrowed:", error);
       throw error;
@@ -1074,12 +1255,37 @@ class DorkFiAPIService {
     ApiResponse<{ growth24h?: number; growth7d?: number; growth30d?: number }>
   > {
     try {
-      const response = await fetch(`${this.baseUrl}/analytics/borrowed-growth`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/analytics/borrowed-growth");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch borrowed growth");
       }
-      const data = await response.json();
-      return data;
+      return mergeGrowthResponse(
+        express?.ok
+          ? {
+              ...express.body,
+              data: {
+                ...(express.body?.data ?? {}),
+                dataPoints: (express.body?.data?.dataPoints ?? []).map(
+                  (point: { networks?: Array<{ network?: string; totalBorrowed?: number }>; timestamp: number; totalBorrowed?: number }) => {
+                    const algo = (point.networks ?? []).find(
+                      (row) => row.network === DORKFI_ALGORAND_NETWORK
+                    );
+                    return {
+                      timestamp: point.timestamp,
+                      totalBorrowed: algo?.totalBorrowed ?? 0,
+                    };
+                  }
+                ),
+              },
+            }
+          : null,
+        voi?.ok ? voi.body : null,
+        ["totalBorrowed", "value"]
+      ) as ApiResponse<{
+        growth24h?: number;
+        growth7d?: number;
+        growth30d?: number;
+      }>;
     } catch (error) {
       console.error("Error fetching borrowed growth:", error);
       throw error;
@@ -1094,12 +1300,24 @@ class DorkFiAPIService {
     ApiResponse<{ totalWadCirculation: string }>
   > {
     try {
-      const response = await fetch(`${this.baseUrl}/analytics/wad-circulation`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/analytics/wad-circulation");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch WAD circulation");
       }
-      const data = await response.json();
-      return data;
+      const merged = mergeNetworkTotalsResponse(
+        express?.ok ? express.body : null,
+        voi?.ok ? voi.body : null,
+        "totalWadCirculation",
+        "wadCirculation"
+      );
+      const data = merged.data as { totalWadCirculation?: number | string };
+      return {
+        success: Boolean(merged.success),
+        data: {
+          ...(merged.data as object),
+          totalWadCirculation: String(data.totalWadCirculation ?? "0"),
+        },
+      } as ApiResponse<{ totalWadCirculation: string }>;
     } catch (error) {
       console.error("Error fetching WAD circulation:", error);
       throw error;
@@ -1132,17 +1350,62 @@ class DorkFiAPIService {
     }>
   > {
     try {
-      let url = `${this.baseUrl}/analytics/wad-supply-growth?period=${period}`;
-      if (startTime) url += `&startTime=${startTime}`;
-      if (endTime) url += `&endTime=${endTime}`;
-      if (network) url += `&network=${encodeURIComponent(network)}`;
-
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      if (network) {
+        const path = this.appendQuery("/analytics/wad-supply-growth", {
+          period,
+          startTime,
+          endTime,
+          network,
+        });
+        return (await this.fetchAnalytics(path, network)) as ApiResponse<{
+          growth24h?: number;
+          growth7d?: number;
+          growth30d?: number;
+          dataPoints: Array<{
+            timestamp: number;
+            value: number;
+            network?: string;
+          }>;
+        }>;
       }
-      const data = await response.json();
-      return data;
+      const expressPath = this.appendQuery("/analytics/wad-supply-growth", {
+        period,
+        startTime,
+        endTime,
+        network: DORKFI_ALGORAND_NETWORK,
+      });
+      const voiPath = this.appendQuery("/analytics/wad-supply-growth", {
+        period,
+        startTime,
+        endTime,
+        network: DORKFI_VOI_NETWORK,
+      });
+      const [express, voi] = await Promise.allSettled([
+        this.readJson(`${this.expressUrl()}${expressPath}`),
+        this.readJson(`${this.voiUrl()}${voiPath}`),
+      ]);
+      const expressBody =
+        express.status === "fulfilled" && express.value.ok
+          ? express.value.body
+          : null;
+      const voiBody =
+        voi.status === "fulfilled" && voi.value.ok ? voi.value.body : null;
+      if (!expressBody && !voiBody) {
+        throw new Error("HTTP error! failed to fetch WAD supply growth");
+      }
+      return mergeGrowthResponse(expressBody, voiBody, [
+        "supply",
+        "value",
+      ]) as ApiResponse<{
+        growth24h?: number;
+        growth7d?: number;
+        growth30d?: number;
+        dataPoints: Array<{
+          timestamp: number;
+          value: number;
+          network?: string;
+        }>;
+      }>;
     } catch (error) {
       console.error("Error fetching WAD supply growth:", error);
       throw error;
@@ -1157,12 +1420,16 @@ class DorkFiAPIService {
     ApiResponse<{ totalActiveWallets: number }>
   > {
     try {
-      const response = await fetch(`${this.baseUrl}/analytics/active-wallets`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      const { express, voi } = await this.fetchBoth("/analytics/active-wallets");
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch active wallets");
       }
-      const data = await response.json();
-      return data;
+      return mergeNetworkTotalsResponse(
+        express?.ok ? express.body : null,
+        voi?.ok ? voi.body : null,
+        "totalActiveWallets",
+        "activeWallets"
+      ) as ApiResponse<{ totalActiveWallets: number }>;
     } catch (error) {
       console.error("Error fetching active wallets:", error);
       throw error;
@@ -1177,14 +1444,21 @@ class DorkFiAPIService {
     ApiResponse<{ growth24h?: number; growth7d?: number; growth30d?: number }>
   > {
     try {
-      const response = await fetch(
-        `${this.baseUrl}/analytics/active-wallets-growth`
+      const { express, voi } = await this.fetchBoth(
+        "/analytics/active-wallets-growth"
       );
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      if (!express?.ok && !voi?.ok) {
+        throw new Error("HTTP error! failed to fetch active wallets growth");
       }
-      const data = await response.json();
-      return data;
+      return mergeGrowthResponse(
+        express?.ok ? express.body : null,
+        voi?.ok ? voi.body : null,
+        ["activeWallets", "value", "totalActiveWallets"]
+      ) as ApiResponse<{
+        growth24h?: number;
+        growth7d?: number;
+        growth30d?: number;
+      }>;
     } catch (error) {
       console.error("Error fetching active wallets growth:", error);
       throw error;
@@ -1217,17 +1491,12 @@ class DorkFiAPIService {
     }>
   > {
     try {
-      let url = `${this.baseUrl}/analytics/deposits?limit=${limit}`;
-      if (startTime) url += `&startTime=${startTime}`;
-      if (endTime) url += `&endTime=${endTime}`;
-      if (network) url += `&network=${encodeURIComponent(network)}`;
-
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
-      return data;
+      return await this.fetchMergedActivity(
+        "/analytics/deposits",
+        "deposits",
+        { limit, startTime, endTime },
+        network
+      );
     } catch (error) {
       console.error("Error fetching deposits:", error);
       throw error;
@@ -1266,17 +1535,12 @@ class DorkFiAPIService {
     }>
   > {
     try {
-      let url = `${this.baseUrl}/analytics/withdrawals?limit=${limit}`;
-      if (startTime) url += `&startTime=${startTime}`;
-      if (endTime) url += `&endTime=${endTime}`;
-      if (network) url += `&network=${encodeURIComponent(network)}`;
-
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
-      return data;
+      return await this.fetchMergedActivity(
+        "/analytics/withdrawals",
+        "withdrawals",
+        { limit, startTime, endTime },
+        network
+      );
     } catch (error) {
       console.error("Error fetching withdrawals:", error);
       throw error;
@@ -1296,15 +1560,49 @@ class DorkFiAPIService {
     }>
   > {
     try {
-      let url = `${this.baseUrl}/analytics/health-factor-distribution`;
-      if (network) url += `?network=${encodeURIComponent(network)}`;
-
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      if (network) {
+        const path = this.appendQuery(
+          "/analytics/health-factor-distribution",
+          { network }
+        );
+        return (await this.fetchAnalytics(path, network)) as ApiResponse<{
+          distribution: Array<{ range: string; count: number }>;
+        }>;
       }
-      const data = await response.json();
-      return data;
+      const [express, voi] = await Promise.allSettled([
+        this.readJson(
+          `${this.expressUrl()}/analytics/health-factor-distribution?network=${DORKFI_ALGORAND_NETWORK}`
+        ),
+        this.readJson(
+          `${this.voiUrl()}/analytics/health-factor-distribution?network=${DORKFI_VOI_NETWORK}`
+        ),
+      ]);
+      const expressBody =
+        express.status === "fulfilled" && express.value.ok
+          ? express.value.body
+          : null;
+      const voiBody =
+        voi.status === "fulfilled" && voi.value.ok ? voi.value.body : null;
+      if (!expressBody && !voiBody) {
+        throw new Error("HTTP error! failed to fetch health factor distribution");
+      }
+      const counts = new Map<string, number>();
+      for (const row of [
+        ...(expressBody?.data?.distribution ?? []),
+        ...(voiBody?.data?.distribution ?? []),
+      ]) {
+        const range = String(row?.range ?? "");
+        counts.set(range, (counts.get(range) ?? 0) + Number(row?.count ?? 0));
+      }
+      return {
+        success: true,
+        data: {
+          distribution: [...counts.entries()].map(([range, count]) => ({
+            range,
+            count,
+          })),
+        },
+      };
     } catch (error) {
       console.error("Error fetching health factor distribution:", error);
       throw error;
@@ -1337,17 +1635,12 @@ class DorkFiAPIService {
     }>
   > {
     try {
-      let url = `${this.baseUrl}/analytics/borrows?limit=${limit}`;
-      if (startTime) url += `&startTime=${startTime}`;
-      if (endTime) url += `&endTime=${endTime}`;
-      if (network) url += `&network=${encodeURIComponent(network)}`;
-
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
-      return data;
+      return await this.fetchMergedActivity(
+        "/analytics/borrows",
+        "borrows",
+        { limit, startTime, endTime },
+        network
+      );
     } catch (error) {
       console.error("Error fetching borrows:", error);
       throw error;
@@ -1380,17 +1673,12 @@ class DorkFiAPIService {
     }>
   > {
     try {
-      let url = `${this.baseUrl}/analytics/repays?limit=${limit}`;
-      if (startTime) url += `&startTime=${startTime}`;
-      if (endTime) url += `&endTime=${endTime}`;
-      if (network) url += `&network=${encodeURIComponent(network)}`;
-
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
-      return data;
+      return await this.fetchMergedActivity(
+        "/analytics/repays",
+        "repays",
+        { limit, startTime, endTime },
+        network
+      );
     } catch (error) {
       console.error("Error fetching repays:", error);
       throw error;
@@ -1418,20 +1706,12 @@ class DorkFiAPIService {
     userAddress?: string
   ): Promise<ApiResponse<{ activities: Array<any> }>> {
     try {
-      let url = `${this.baseUrl}/analytics/user-activity?limit=${limit}`;
-      if (startTime) url += `&startTime=${startTime}`;
-      if (endTime) url += `&endTime=${endTime}`;
-      if (type) url += `&type=${encodeURIComponent(type)}`;
-      if (network) url += `&network=${encodeURIComponent(network)}`;
-      if (appId) url += `&appId=${appId}`;
-      if (userAddress) url += `&userAddress=${encodeURIComponent(userAddress)}`;
-
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
-      return data;
+      return await this.fetchMergedActivity(
+        "/analytics/user-activity",
+        "activities",
+        { limit, startTime, endTime, type, appId, userAddress },
+        network
+      );
     } catch (error) {
       console.error("Error fetching user activity:", error);
       throw error;
