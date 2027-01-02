@@ -3,6 +3,7 @@ import {
   compareOpenMarketsFirst,
   isMarketRowPaused,
   marketsPausedNotice,
+  shouldShowMarketForPauseFilter,
 } from "../marketsPausedDisplay";
 
 describe("isMarketRowPaused", () => {
@@ -15,6 +16,26 @@ describe("isMarketRowPaused", () => {
   it("treats a truthy pause flag as paused", () => {
     expect(isMarketRowPaused({ marketInfo: { isPaused: true } })).toBe(true);
     expect(isMarketRowPaused({ marketInfo: { isPaused: 1 } })).toBe(true);
+  });
+});
+
+describe("shouldShowMarketForPauseFilter", () => {
+  it("hides paused markets when the toggle is off", () => {
+    expect(
+      shouldShowMarketForPauseFilter({ marketInfo: { isPaused: true } }, false)
+    ).toBe(false);
+    expect(
+      shouldShowMarketForPauseFilter({ marketInfo: { isPaused: false } }, false)
+    ).toBe(true);
+  });
+
+  it("shows paused markets when the toggle is on", () => {
+    expect(
+      shouldShowMarketForPauseFilter({ marketInfo: { isPaused: true } }, true)
+    ).toBe(true);
+    expect(
+      shouldShowMarketForPauseFilter({ marketInfo: { isPaused: false } }, true)
+    ).toBe(true);
   });
 });
 

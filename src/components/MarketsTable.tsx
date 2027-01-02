@@ -454,6 +454,7 @@ const MarketsTable = () => {
   const [newMarketsOnly, setNewMarketsOnly] = useState(false);
   const [rewardMarketsOnly, setRewardMarketsOnly] = useState(false);
   const [multiPoolOnly, setMultiPoolOnly] = useState(false);
+  const [showPausedMarkets, setShowPausedMarkets] = useState(false);
   const [walletToolbarOpen, setWalletToolbarOpen] = useState(false);
   const [depositModal, setDepositModal] = useState<{
     isOpen: boolean;
@@ -964,18 +965,20 @@ const MarketsTable = () => {
     newMarketsCount,
     rewardMarketsCount,
     multiPoolMarketsCount,
+    pausedMarketsCount,
     hasDMarketTab,
     hasGMarketTab,
   } = useOnDemandMarketData({
     searchTerm,
     sortField,
     sortOrder,
-    pageSize: 10,
+    pageSize: 15,
     autoLoad: true,
     marketFilter,
     newMarketsOnly,
     rewardMarketsOnly,
     multiPoolOnly,
+    showPausedMarkets,
   });
 
   const handleMarketFilterChange = useCallback(
@@ -1207,6 +1210,7 @@ const MarketsTable = () => {
       newMarketsOnly ||
       rewardMarketsOnly ||
       multiPoolOnly ||
+      showPausedMarkets ||
       marketFilter !== "all" ||
       sortField !== "default" ||
       sortOrder !== "desc",
@@ -1215,6 +1219,7 @@ const MarketsTable = () => {
       newMarketsOnly,
       rewardMarketsOnly,
       multiPoolOnly,
+      showPausedMarkets,
       marketFilter,
       sortField,
       sortOrder,
@@ -1226,6 +1231,7 @@ const MarketsTable = () => {
     setNewMarketsOnly(false);
     setRewardMarketsOnly(false);
     setMultiPoolOnly(false);
+    setShowPausedMarkets(false);
     setMarketFilter("all");
     setCurrentPage(1);
     handleSortFieldChange("default", "desc");
@@ -4187,6 +4193,12 @@ const MarketsTable = () => {
                 setMultiPoolOnly(v);
                 setCurrentPage(1);
               }}
+              pausedMarketsCount={pausedMarketsCount}
+              showPausedMarkets={showPausedMarkets}
+              onShowPausedMarketsChange={(v) => {
+                setShowPausedMarkets(v);
+                setCurrentPage(1);
+              }}
               hasActiveFilters={hasActiveFilters}
               onClearAll={clearAllMarketFilters}
               pausedNotice={
@@ -4205,7 +4217,9 @@ const MarketsTable = () => {
           {markets.length === 0 && !wadMintMarketDisplay && !isLoading ? (
             <div className="text-center py-8">
               <p className="text-muted-foreground">
-                No markets found. Try adjusting your search criteria.
+                {pausedMarketsCount > 0 && !showPausedMarkets
+                  ? "No open markets found. Turn on Show paused to see paused markets."
+                  : "No markets found. Try adjusting your search criteria."}
               </p>
             </div>
           ) : (
@@ -4236,6 +4250,7 @@ const MarketsTable = () => {
           totalPages={totalPages}
           totalItems={totalItems}
           onPageChange={setCurrentPage}
+          pageSize={15}
         />
 
         {/* Lazy-loaded action modals — keep Markets chunk free of txn/signing stacks */}
