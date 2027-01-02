@@ -19,6 +19,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import { SortField, SortOrder, type MarketFilter } from "@/hooks/useOnDemandMarketData";
 import MarketsTierFilter from "@/components/markets/MarketsTierFilter";
 import { Separator } from "@/components/ui/separator";
@@ -43,6 +45,9 @@ interface MarketSearchFiltersProps {
   multiPoolMarketsCount?: number;
   multiPoolOnly?: boolean;
   onMultiPoolOnlyChange?: (value: boolean) => void;
+  pausedMarketsCount?: number;
+  showPausedMarkets?: boolean;
+  onShowPausedMarketsChange?: (value: boolean) => void;
   hasActiveFilters?: boolean;
   onClearAll?: () => void;
   embedded?: boolean;
@@ -97,6 +102,9 @@ const MarketSearchFilters = ({
   multiPoolMarketsCount = 0,
   multiPoolOnly = false,
   onMultiPoolOnlyChange,
+  pausedMarketsCount = 0,
+  showPausedMarkets = false,
+  onShowPausedMarketsChange,
   hasActiveFilters = false,
   onClearAll,
   embedded = false,
@@ -120,6 +128,8 @@ const MarketSearchFilters = ({
     (rewardMarketsCount > 0 && !!onRewardMarketsOnlyChange) ||
     (newMarketsCount > 0 && !!onNewMarketsOnlyChange) ||
     (multiPoolMarketsCount > 0 && !!onMultiPoolOnlyChange);
+  const showPausedToggle =
+    pausedMarketsCount > 0 && !!onShowPausedMarketsChange;
 
   return (
     <div
@@ -253,6 +263,23 @@ const MarketSearchFilters = ({
               <Layers className="h-3 w-3 text-ocean-teal" />
               Multi-pool only ({multiPoolMarketsCount})
             </FilterChip>
+          )}
+          {showPausedToggle && (
+            <div className="flex items-center gap-2 sm:ml-auto">
+              <Switch
+                id="show-paused-markets"
+                checked={showPausedMarkets}
+                onCheckedChange={onShowPausedMarketsChange}
+                aria-label="Show paused markets"
+                className="min-h-6 min-w-11"
+              />
+              <Label
+                htmlFor="show-paused-markets"
+                className="cursor-pointer text-xs font-medium text-muted-foreground"
+              >
+                Show paused ({pausedMarketsCount})
+              </Label>
+            </div>
           )}
         </div>
         {pausedNotice ? (

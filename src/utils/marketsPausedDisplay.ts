@@ -10,6 +10,19 @@ export function isMarketRowPaused(
   return Boolean(market?.marketInfo?.isPaused);
 }
 
+/** Include a row when paused markets are shown, or when the row is open. */
+export function shouldShowMarketForPauseFilter(
+  market:
+    | {
+        marketInfo?: { isPaused?: unknown } | null;
+      }
+    | null
+    | undefined,
+  showPausedMarkets: boolean
+): boolean {
+  return showPausedMarkets || !isMarketRowPaused(market);
+}
+
 export function marketsPausedNotice(pausedCount: number): string {
   if (pausedCount <= 1) {
     return "This market is paused. Supply, borrow, and mint stay unavailable until it resumes.";

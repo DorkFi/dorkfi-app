@@ -19,7 +19,7 @@ Enabled live networks: `voi-mainnet`, `algorand-mainnet` (`config.enabledNetwork
 | Admin | `/admin` | Same hook with `includeExcludedPools: true` |
 | Portfolio | Separate hydrate (`portfolioMarketHydrate.ts`) | Reuses session snapshots from Markets |
 
-`MarketsTable` calls `useOnDemandMarketData({ autoLoad: true, pageSize: 10, … })`. The hook hydrates **every visible config row** for the current network. Pagination, search, and A/B/D/G filters run **after** rows exist.
+`MarketsTable` calls `useOnDemandMarketData({ autoLoad: true, pageSize: 15, … })`. The hook hydrates **every visible config row** for the current network. Pagination, search, and A/B/D/G filters run **after** rows exist.
 
 `loadVisibleMarkets` is returned by the hook and is not called from `MarketsTable`. Initial load is bulk hydrate, not per-page fetch.
 

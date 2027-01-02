@@ -51,6 +51,7 @@ import { effectiveHasRewards } from "@/constants/algorandAMarketRewards";
 import {
   compareOpenMarketsFirst,
   isMarketRowPaused,
+  shouldShowMarketForPauseFilter,
 } from "@/utils/marketsPausedDisplay";
 
 export interface OnDemandMarketData {
@@ -341,6 +342,11 @@ interface UseOnDemandMarketDataProps {
   rewardMarketsOnly?: boolean;
   /** When true, only assets that have a market in more than one lending pool are shown. */
   multiPoolOnly?: boolean;
+  /**
+   * When false, paused markets are omitted from the table and filter counts.
+   * Defaults to true so Admin keeps showing paused rows.
+   */
+  showPausedMarkets?: boolean;
   /** Include Pool C (and other markets-table-excluded pools); use on Admin. */
   includeExcludedPools?: boolean;
 }
@@ -482,6 +488,7 @@ export const useOnDemandMarketData = ({
   newMarketsOnly = false,
   rewardMarketsOnly = false,
   multiPoolOnly = false,
+  showPausedMarkets = true,
   includeExcludedPools = false,
 }: UseOnDemandMarketDataProps = {}) => {
   const [currentPage, setCurrentPage] = useState(1);
@@ -1520,19 +1527,30 @@ export const useOnDemandMarketData = ({
     );
   }, [lendingPools, currentNetwork]);
 
+  const pauseVisibleMarketData = useMemo(() => {
+    if (showPausedMarkets) return marketDataArray;
+    return marketDataArray.filter((market) =>
+      shouldShowMarketForPauseFilter(market, false)
+    );
+  }, [marketDataArray, showPausedMarkets]);
+
+  const pausedMarketsCount = useMemo(() => {
+    return marketDataArray.filter((market) => isMarketRowPaused(market)).length;
+  }, [marketDataArray]);
+
   const newMarketsCount = useMemo(() => {
-    return marketDataArray.filter((market) => {
+    return pauseVisibleMarketData.filter((market) => {
       if (!market.isNew) return false;
       return true;
     }).length;
-  }, [marketDataArray]);
+  }, [pauseVisibleMarketData]);
 
   const rewardMarketsCount = useMemo(() => {
-    return marketDataArray.filter((market) => {
+    return pauseVisibleMarketData.filter((market) => {
       if (!market.hasRewards) return false;
       return true;
     }).length;
-  }, [marketDataArray]);
+  }, [pauseVisibleMarketData]);
 
   /**
    * Display `asset` keys (what users see, e.g. "Algo") with more than one distinct listed market.
@@ -1541,7 +1559,7 @@ export const useOnDemandMarketData = ({
    */
   const multiPoolAssetKeys = useMemo(() => {
     const rowIdsByDisplayAsset = new Map<string, Set<string>>();
-    marketDataArray.forEach((m) => {
+    pauseVisibleMarketData.forEach((m) => {
       const displayKey = m.asset.toLowerCase();
       const rowId =
         (m as { _sortKey?: string })._sortKey ??
@@ -1556,14 +1574,14 @@ export const useOnDemandMarketData = ({
       if (ids.size > 1) multi.add(displayKey);
     });
     return multi;
-  }, [marketDataArray]);
+  }, [pauseVisibleMarketData]);
 
   const multiPoolMarketsCount = useMemo(() => {
-    return marketDataArray.filter((market) => {
+    return pauseVisibleMarketData.filter((market) => {
       if (!multiPoolAssetKeys.has(market.asset.toLowerCase())) return false;
       return true;
     }).length;
-  }, [marketDataArray, multiPoolAssetKeys]);
+  }, [pauseVisibleMarketData, multiPoolAssetKeys]);
 
   const wadMintMarket = useMemo(() => {
     const wad = marketDataArray.find((m) => isWadMintMarket(m)) ?? null;
@@ -1606,11 +1624,13 @@ export const useOnDemandMarketData = ({
 
   // Filter and sort data
   const { filteredData, totalPages, paginatedData } = useMemo(() => {
-    // Keep paused markets visible so the table can show a paused state.
     // An open WAD mint market stays on the standalone card; a paused one
     // joins the table so it can sort with the other paused rows.
+    // The markets page hides paused rows unless Show paused is on.
     let filtered = marketDataArray.filter(
-      (market) => !isWadMintMarket(market) || isMarketRowPaused(market)
+      (market) =>
+        (!isWadMintMarket(market) || isMarketRowPaused(market)) &&
+        shouldShowMarketForPauseFilter(market, showPausedMarkets)
     );
     // New markets only (config-driven)
     if (newMarketsOnly) {
@@ -1747,6 +1767,7 @@ export const useOnDemandMarketData = ({
     newMarketsOnly,
     rewardMarketsOnly,
     multiPoolOnly,
+    showPausedMarkets,
     multiPoolAssetKeys,
   ]);
 
@@ -1804,6 +1825,7 @@ export const useOnDemandMarketData = ({
     newMarketsCount,
     rewardMarketsCount,
     multiPoolMarketsCount,
+    pausedMarketsCount,
     hasDMarketTab,
     hasGMarketTab,
   };
