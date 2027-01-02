@@ -6,6 +6,7 @@ Deep dives for **frontend features and architecture** in this repository: pages,
 |----------|---------|
 | [Pool & market topology](POOL_TOPOLOGY.md) | Live A–F (Algorand) / A–B (Voi) pool map from `src/config/index.ts`, Markets vs Pools visibility, and planned / forward-looking markets. |
 | [Market page loading](MARKET_PAGE_LOADING.md) | How the Markets tab hydrates on Voi and Algorand: bulk API, Phase A/B paint, pause overlay, gap-fill, caches, and network differences. |
+| [App endpoints](APP_ENDPOINTS.md) | HTTP origins and paths the SPA and local Vite proxies call: DorkFi facades, chain nodes, Haystack, Easy Start, governance, rewards, and NFT helpers. |
 | [Analytics and Governance page flags](PAGE_FEATURE_FLAGS.md) | Independent SPA flags that hide `/analytics` and `/governance` by default; env configuration, rollback, and the rule that UI flags are not API authorization. |
 | [Algorand Service](ALGORAND_SERVICE.md) | Centralized Algod/Indexer client management across Mainnet, Testnet, Local, and VOI Mainnet; network switching and wallet network IDs. |
 | [Gas Station](GAS_STATION.md) | Gas Station page and `GasStationService`: minting network, ARC200, and ASA tokens across Voi/Algorand networks; UI, validation, and architecture. |

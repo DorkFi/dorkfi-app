@@ -71,6 +71,7 @@ Indexed guides for repeatable processes:
 Indexed implementation references (pages, services, cross-network behavior):
 - [Pool & market topology](development/POOL_TOPOLOGY.md): A–F / A–B pool map from config, Markets vs Pools, planned markets
 - [Market page loading](development/MARKET_PAGE_LOADING.md): Voi and Algorand Markets hydrate (bulk API, first paint, pause overlay, gap-fill)
+- [App endpoints](development/APP_ENDPOINTS.md): HTTP origins and paths the SPA and local Vite proxies call
 - [Analytics and Governance page flags](development/PAGE_FEATURE_FLAGS.md): hide those pages by default; enable each with `VITE_ENABLE_ANALYTICS` or `VITE_ENABLE_GOVERNANCE`
 - [Gas Station](development/GAS_STATION.md): minting flow, `GasStationService`, ARC200/ASA/network tokens on Voi and Algorand
 - [xChain Accounts integration plan](XCHAIN_ACCOUNTS_INTEGRATION_PLAN.md): EVM/xChain wallet integration planning for Voi and Algorand (phases, preconditions, QA)
